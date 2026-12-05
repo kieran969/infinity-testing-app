@@ -1,8 +1,7 @@
-import { readFile } from "fs/promises";
-import path from "path";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage, type PDFImage } from "pdf-lib";
 import { company } from "@/config/company";
 import { theme, GUIDANCE_DISCLAIMER } from "@/config/theme";
+import { loadPublicFile } from "@/lib/storage";
 import { flattenFields, signageFor, type FlatField } from "@/lib/sheets/load";
 import { rangeWarning } from "@/lib/sheets/validate";
 import type { FieldValue, SignageSectionState } from "@/lib/sheets/types";
@@ -135,7 +134,7 @@ export async function renderCertificate(input: {
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   let logo: PDFImage | undefined;
   try {
-    const bytes = await readFile(path.join(process.cwd(), theme.logoFile));
+    const bytes = await loadPublicFile("/brand/logo.png");
     logo = await doc.embedPng(bytes);
   } catch {
     logo = undefined;

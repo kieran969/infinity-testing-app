@@ -8,3 +8,8 @@ out
 tsconfig.tsbuildinfo
 .DS_Store
 public/mock-uploads
+/dist/
+.vinext/
+.wrangler/
+.dev.vars
+.cloudflare/

@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "infinity-testing-app",
+  "compatibility_date": "2026-12-05",
+  "compatibility_flags": ["nodejs_compat"],
+  "main": "vinext/server/fetch-handler",
+  "assets": {
+    "directory": "dist/client",
+    "html_handling": "none",
+    "not_found_handling": "none",
+    "binding": "ASSETS",
+    "run_worker_first": ["/*", "!/_next/static/*", "!/*/_next/static/*"]
+  },
+  // Mock certificates (and the note copy) land here so they can be opened after save.
+  // Live mode uploads the PDF straight to ServiceM8 and does not write this bucket.
+  // Create it once: npx wrangler r2 bucket create infinity-testing-app-sheets
+  "r2_buckets": [
+    {
+      "binding": "SHEETS",
+      "bucket_name": "infinity-testing-app-sheets"
+    }
+  ]
+}

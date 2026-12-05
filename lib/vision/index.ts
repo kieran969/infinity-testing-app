@@ -1,7 +1,9 @@
+import { readEnv } from "@/lib/env";
 import { visionMode, type VisionMode } from "@/lib/mode";
 import type { ParsedItem } from "@/lib/parse/notes";
 import type { SignageAiResult, SignageSectionDef, StickerDef } from "@/lib/sheets/types";
 import { mockNameplate, mockSignage } from "./mock";
+import { validateNoteFields } from "./validate";
 
 const ALLOWED = new Set([
   "inverterMake", "inverterModel", "inverterSerial", "inverterKw", "inverterKva", "inverterPhases",
@@ -23,13 +25,13 @@ function stripFence(text: string): string {
 }
 
 async function openaiJson(prompt: string, images: { mediaType: string; base64: string }[]): Promise<string> {
-  const key = process.env.OPENAI_API_KEY;
+  const key = readEnv("OPENAI_API_KEY");
   if (!key) throw new Error("OPENAI_API_KEY is not set.");
   const res = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      model: process.env.OPENAI_VISION_MODEL || "gpt-4o",
+      model: readEnv("OPENAI_VISION_MODEL") || "gpt-4.1-mini",
       temperature: 0,
       response_format: { type: "json_object" },
       messages: [
@@ -52,7 +54,7 @@ async function openaiJson(prompt: string, images: { mediaType: string; base64: s
 }
 
 async function anthropicJson(prompt: string, images: { mediaType: string; base64: string }[]): Promise<string> {
-  const key = process.env.ANTHROPIC_API_KEY;
+  const key = readEnv("ANTHROPIC_API_KEY");
   if (!key) throw new Error("ANTHROPIC_API_KEY is not set.");
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
@@ -62,7 +64,7 @@ async function anthropicJson(prompt: string, images: { mediaType: string; base64
       "content-type": "application/json",
     },
     body: JSON.stringify({
-      model: process.env.ANTHROPIC_VISION_MODEL || "claude-sonnet-4-5",
+      model: readEnv("ANTHROPIC_VISION_MODEL") || "claude-sonnet-4-5",
       max_tokens: 2500,
       messages: [
         {
@@ -87,6 +89,21 @@ async function complete(prompt: string, images: { mediaType: string; base64: str
   if (mode === "openai") return openaiJson(prompt, images);
   if (mode === "anthropic") return anthropicJson(prompt, images);
   throw new Error("No live vision provider.");
+}
+
+const NOTE_PROMPT = `You extract commissioning facts from a solar electrician's job notes. Return JSON only:
+{"fields":[{"key":"nmi","value":"8001122334","confidence":"high","excerpt":"exact phrase copied from the notes"}]}
+Rules: never guess and never calculate. Omit a fact that is not written. excerpt must be copied from the notes and must contain the value. confidence is high only when the note states it plainly. Numbers have no units. inverterPhases is "1" or "3". Use keys such as nmi, meterNumber, panelQty, panelMake, panelModel, panelWp, stringCount, inverterMake, inverterModel, inverterKw, inverterPhases, batteryMake, batteryModel, batteryKwh, exportSetKw, installerName, installerLicence, cecNumber, firmware, region, socPercent, and labelled test readings like s1.vocMeasured.`;
+
+export async function readJobNotes(text: string): Promise<ParsedItem[]> {
+  const mode = visionMode();
+  if ((mode !== "openai" && mode !== "anthropic") || !text.trim()) return [];
+  try {
+    const raw = await complete(`${NOTE_PROMPT}\n\nNotes:\n${text.slice(0, 12000)}`, [], mode);
+    return validateNoteFields(raw, text);
+  } catch {
+    return [];
+  }
 }
 
 export async function readNameplates(images: VisionImage[]): Promise<(ParsedItem & { attachmentId?: string; plateSlot?: string })[]> {
