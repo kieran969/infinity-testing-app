@@ -91,6 +91,10 @@ export default function AdminPage() {
             <span className="font-bold underline">Staff & PINs ›</span>
           </Link>
         )}
+        <Link href="/admin/warranty" className="mt-2 flex items-center justify-between bg-white border-2 border-ink p-3" data-testid="warranty-link">
+          <span>Warranty claims</span>
+          <span className="font-bold underline">Warranty ›</span>
+        </Link>
 
         {tab === "week" && (
           <>

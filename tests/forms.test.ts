@@ -34,8 +34,8 @@ afterEach(() => {
 });
 
 describe("form registry", () => {
-  it("has the five picker cards and every section resolves", () => {
-    expect(groups().map((g) => g.group)).toEqual(["take5-pfm", "take5-solar", "solar-report", "solar-testing", "noc-esc"]);
+  it("has the six picker cards and every section resolves", () => {
+    expect(groups().map((g) => g.group)).toEqual(["take5-pfm", "take5-solar", "solar-report", "solar-testing", "noc-esc", "warranty-claim"]);
     const ids = FORMS.map((f) => f.template.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const form of FORMS) expect(sectionsFor(form.template.id).length).toBe(form.template.sectionIds.filter((id) => sectionsFor(form.template.id).some((s) => s.id === id)).length);

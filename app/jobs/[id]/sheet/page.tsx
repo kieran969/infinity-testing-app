@@ -246,7 +246,7 @@ export default function SheetPage() {
       .filter((photo, i, list) => list.findIndex((o) => o.attachmentId === photo.attachmentId) === i);
     type PlatePhoto = { label: string; caption?: string; dataUrl?: string; attachmentId?: string };
     const platePhotos: PlatePhoto[] | undefined =
-      form?.pdf === "report"
+      form?.pdf === "report" || form?.pdf === "warranty"
         ? (((draftPlates) => (draftPlates.length ? draftPlates : scanned))([...Object.entries(sheet.plates || {}).flatMap(([slot, state]) =>
             (state.photos || [])
               .filter((photo) => photo.dataUrl?.startsWith("data:image/") || photo.attachmentId)
@@ -391,6 +391,17 @@ export default function SheetPage() {
         </h1>
         {section?.mandatory && <p className="mt-1 text-xs font-bold bg-ink text-sun inline-block px-2 py-1">MANDATORY · {section.standard}</p>}
         {section?.summary && <p className="mt-2 text-sm">{section.summary}</p>}
+        {section &&
+          (getForm(draft.templateId)?.banners?.(draft.values, section.id) || []).map((b, i) => (
+            <div
+              key={`${b.title}-${i}`}
+              data-testid="form-banner"
+              className={`mt-3 border-l-4 px-3 py-2 text-sm ${b.tone === "ok" ? "border-ok bg-green-50" : b.tone === "danger" ? "border-danger bg-red-50 text-danger" : "border-amber-500 bg-amber-50"}`}
+            >
+              <p className="font-bold">{b.title}</p>
+              {b.text !== b.title && <p className="mt-1 text-ink">{b.text}</p>}
+            </div>
+          ))}
         {scan.status === "reading" && <ScanBanner scan={scan} jobId={params.id} />}
         {!showErrors && blocked.length > 0 && (
           <p className="mt-3 text-sm font-bold">{progress.total - progress.done} required still to record or confirm.</p>
