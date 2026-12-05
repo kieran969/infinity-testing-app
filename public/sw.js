@@ -1,5 +1,5 @@
 /* Infinity commissioning app shell. Drafts live in IndexedDB, not here. */
-const CACHE = "infinity-shell-v7";
+const CACHE = "infinity-shell-v8";
 const PRECACHE = [
   "/",
   "/offline.html",

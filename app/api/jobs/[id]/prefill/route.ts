@@ -2,7 +2,7 @@ import { company } from "@/config/company";
 import { withSession } from "@/lib/http";
 import { visionMode } from "@/lib/mode";
 import { mapToFields } from "@/lib/parse/map-sheet";
-import { parseJobText } from "@/lib/parse/notes";
+import { descriptionSiteItems, parseJobText } from "@/lib/parse/notes";
 import { getJob, listNotes, downloadAttachment } from "@/lib/servicem8/client";
 import { readJobNotes, readNameplates, type VisionImage } from "@/lib/vision";
 
@@ -46,7 +46,11 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     if (!job) return Response.json({ error: "Job not found." }, { status: 404 });
     const notes = await listNotes(id);
     const text = [job.description, ...notes.map((n) => n.note)].filter(Boolean).join("\n");
-    const [parsed, modelNotes] = await Promise.all([Promise.resolve(parseJobText(text)), readJobNotes(text)]);
+    const [parsedAll, modelNotes] = await Promise.all([Promise.resolve(parseJobText(text)), readJobNotes(text)]);
+    // NMI and meter number always live in the job description; read them from there first and say so.
+    const fromDescription = descriptionSiteItems(job.description);
+    const own = new Set(fromDescription.map((item) => item.key));
+    const parsed = [...fromDescription, ...parsedAll.filter((item) => !own.has(item.key))];
     const images: VisionImage[] = [];
     for (const [slot, plate] of Object.entries(body.plates || {})) {
       for (const photo of plate.photos || []) {
@@ -59,7 +63,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     const vision = await readNameplates(images.filter((img) => img.base64 || img.attachmentId));
     const fields = mapToFields({
       job: { clientName: job.companyName, address: job.address, jobNumber: job.jobNumber },
-      notes: [...parsed, ...modelNotes],
+      notes: [...parsed, ...modelNotes.filter((item) => !own.has(item.key))],
       vision,
       contractorLicence: company.contractorLicence,
     });

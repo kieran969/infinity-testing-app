@@ -1,6 +1,16 @@
+import { getForm } from "./load";
+import { meterProblem, nmiProblem } from "@/lib/parse/site-ids";
 import { dynamicLimits, limitWarning } from "./derive";
 import { flattenFields, signageFor, type FlatField } from "./load";
 import type { FieldDef, FieldValue, SheetDraft, SignageSectionState } from "./types";
+
+/** NMI / meter number format checks (red, blocks the save until fixed or N/A with a reason). */
+export function siteIdProblem(fieldId: string, raw: string): string | null {
+  if (!raw.trim() || raw.trim() === "na") return null;
+  if (fieldId === "nmi") return nmiProblem(raw);
+  if (fieldId === "meterNumber") return meterProblem(raw);
+  return null;
+}
 
 export type Issue = {
   id: string;
@@ -94,6 +104,8 @@ export function issuesForDraft(draft: Pick<SheetDraft, "templateId" | "values" |
         kind: "missing",
       });
     }
+    const idProblem = siteIdProblem(flat.field.id, value?.value || "");
+    if (idProblem) push(flat, label, idProblem);
     if (value?.source && value.confirmed !== true && (value.value || "").trim() !== "") {
       issues.push({
         id: flat.id,
@@ -185,6 +197,13 @@ export function issuesForDraft(draft: Pick<SheetDraft, "templateId" | "values" |
   }
   if (proceed && draft.values.proceed?.value === "No" && !draft.values.proceed.note?.trim()) {
     push(proceed, proceed.field.label, "Not safe to proceed: say why and who you reported it to.");
+  }
+  // Form-level rules from the registry (e.g. NOC contacts, eNotice number format).
+  const formDef = getForm(draft.templateId);
+  for (const extra of formDef?.check?.(draft.values) || []) {
+    const flat = flats.find((f) => f.id === extra.id);
+    if (!flat || issues.some((x) => x.id === extra.id && x.kind === "missing")) continue;
+    push(flat, flat.field.label, extra.message);
   }
   if (!hasResult) return issues;
 

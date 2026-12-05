@@ -121,7 +121,10 @@ export function mapToFields(input: {
   for (const item of input.notes) {
     put(map, item.key, {
       value: item.value,
-      source: { kind: "note", label: "Job note", excerpt: item.excerpt, confidence: item.confidence },
+      source:
+        item.origin === "description"
+          ? { kind: "job", label: "From job description", excerpt: item.excerpt, confidence: item.confidence }
+          : { kind: "note", label: "Job note", excerpt: item.excerpt, confidence: item.confidence },
     });
   }
   for (const item of input.vision || []) {

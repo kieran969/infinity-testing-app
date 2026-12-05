@@ -31,8 +31,15 @@ export type ShowIf = { field: string; in: string[] };
 /** A name field picked from the staff roster; picking fills the linked licence and SAA fields. */
 export type StaffLink = { licence?: string; saa?: string; /** Save the pick on the phone as the default electrician. */ remember?: boolean };
 
+/** Where a section sits in the eNotice portal (for the lodgement pack). */
+export type EnoticeScreen = { notice: "PN" | "NOC" | "ESC"; screen: string; guidePage?: number; note?: string };
+
 export type FieldDef = {
   id: string;
+  /** Exact eNotice field label, when it differs from the app label. */
+  enotice?: string;
+  /** Not an eNotice field (kept for Infinity's records only). */
+  notEnotice?: boolean;
   /** Show a dropdown of Infinity's electricians plus "Other (type details)". */
   staff?: StaffLink;
   /** This licence or SAA field is filled from the staff picker on that field. */
@@ -68,6 +75,8 @@ export type FieldDef = {
 };
 
 export type SectionDef = {
+  /** eNotice screen this section maps to. */
+  enotice?: EnoticeScreen;
   id: string;
   title: string;
   summary?: string;

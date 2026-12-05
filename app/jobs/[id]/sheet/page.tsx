@@ -11,6 +11,7 @@ import { SignageBlock } from "@/components/SignageBlock";
 import { scanFields, startJobScan, useJobScan } from "@/lib/client/job-scan";
 import { enrichValues, mergeScanFields } from "@/lib/sheets/merge";
 import { enqueueUpload, kvGet, kvSet } from "@/lib/client/db";
+import { rememberCompleted } from "@/lib/client/related";
 import { draftKeyFor, pendingKeyFor } from "@/lib/forms/runtime";
 import { applyFormDemoFill } from "@/lib/forms/demo";
 import { applyDemoFill } from "@/lib/demo-fill";
@@ -297,6 +298,7 @@ export default function SheetPage() {
       if (!res.ok) throw new Error(data.error || "Upload failed");
       await kvSet("last-result", { ...data, jobId: sheet.jobId });
       await kvSet(pendingKey, null);
+      await rememberCompleted(sheet.jobId, sheet.templateId, sheet.values);
       router.push(doneUrl(false));
     } catch (err) {
       await enqueueUpload({
@@ -496,7 +498,7 @@ export default function SheetPage() {
             data-testid="demo-fill"
             onClick={() => setDraft(applyFormDemoFill(draft, draft.values.signature?.value?.startsWith("data:") ? draft.values.signature.value : scribble(), staff[0]))}
           >
-            Mock only: fill a sample Take 5
+            {draft.templateId.startsWith("take5") ? "Mock only: fill a sample Take 5" : "Mock only: fill sample answers"}
           </button>
         )}
         {mode === "mock" && current.id === "completion" && (

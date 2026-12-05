@@ -8,6 +8,7 @@ import type { TemplateDef } from "@/lib/sheets/types";
 import type { FormDefinition } from "./registry-types";
 import { solarReportDefinitions } from "./solar-report";
 import { solarTestingDefinitions } from "./solar-testing";
+import { nocEsc } from "./noc-esc";
 import { programmedTake5 } from "./take5-pfm";
 import { solarInstallTake5 } from "./take5-solar";
 
@@ -18,6 +19,7 @@ export const FORMS: FormDefinition[] = [
   solarInstallTake5,
   ...solarReportDefinitions(commissioning),
   ...solarTestingDefinitions(commissioning),
+  nocEsc,
 ];
 
 export type { FormDefinition, FormJob } from "./registry-types";

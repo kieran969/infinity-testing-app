@@ -5,8 +5,8 @@ export const SAMPLE_DESCRIPTION = `Install 6.6 kW solar PV system with battery.
 2 strings (8 + 7).
 Inverter: Fronius Primo GEN24 6.0 Plus, single phase, 6.0 kW.
 Battery: BYD Battery-Box Premium HVS 10.2, 10.24 kWh.
-NMI 8001122334.
-Meter number MTR44821.
+NMI: 80012345672
+Meter No: 0512345678
 Export limit 5 kW.
 Backup circuits: fridge, lighting, power circuit 4.`;
 

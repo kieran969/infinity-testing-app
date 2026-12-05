@@ -15,6 +15,9 @@ type Result = {
   pdfBase64?: string;
   mode?: string;
   error?: string;
+  files?: string[];
+  escPdfBase64?: string;
+  packJson?: unknown;
 };
 
 export default function DonePage() {
@@ -80,18 +83,46 @@ function DoneInner() {
         ) : (
           <>
             <h1 className="text-3xl font-bold mt-4">On the job</h1>
-            <p className="mt-3">The {result?.formName || "certificate"} PDF was generated and uploaded, and the diary note was posted, in the same save.</p>
+            <p className="mt-3">The {result?.formName || "certificate"} PDF{result?.files && result.files.length > 1 ? "s were" : " was"} generated and uploaded, and the diary note was posted, in the same save.</p>
             {result?.filename && (
               <p className="mt-4 font-bold" data-testid="saved-filename">
                 {result.filename}
               </p>
+            )}
+            {result?.files && result.files.length > 1 && (
+              <div className="mt-4 border-l-4 border-danger bg-white p-3" data-testid="noc-not-lodged">
+                <p className="font-bold text-danger">Prepared, NOT lodged with eNotice.</p>
+                <ul className="mt-2 text-sm list-disc pl-5">
+                  {result.files.map((f) => (
+                    <li key={f}>{f}</li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-sm">
+                  Diary note: “NOC/ESC prepared, NOT yet lodged”. The Nominee lodges the NOC in eNotice within 3 working days of completion, then the ESC within 28 days.
+                </p>
+              </div>
             )}
             {result?.mode === "mock" && <p className="text-sm text-muted mt-1">Mock upload. Nothing was sent to a live ServiceM8 account.</p>}
           </>
         )}
         {pdfUrl && (
           <a className="tap mt-6 inline-flex items-center px-4 bg-sun text-ink font-bold" href={pdfUrl} target="_blank" rel="noreferrer">
-            Open the PDF
+            {result?.escPdfBase64 ? "Open the lodgement pack" : "Open the PDF"}
+          </a>
+        )}
+        {result?.escPdfBase64 && (
+          <a className="tap mt-3 ml-0 inline-flex items-center px-4 border-2 border-ink font-bold" href={`data:application/pdf;base64,${result.escPdfBase64}`} target="_blank" rel="noreferrer" data-testid="open-esc">
+            Open the ESC draft
+          </a>
+        )}
+        {result?.packJson != null && (
+          <a
+            className="tap mt-3 inline-flex items-center px-4 border-2 border-ink font-bold"
+            href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(result.packJson, null, 2))}`}
+            download={(result.filename || "enotice-pack.pdf").replace(/\.pdf$/, ".json")}
+            data-testid="open-json"
+          >
+            eNotice JSON
           </a>
         )}
         {(queued || error) && (

@@ -20,7 +20,8 @@ Forms are a registry. Every form is one definition file rendered by the shared j
 1. Create `config/forms/<my-form>.ts` and export a `FormDefinition` (see `config/forms/registry-types.ts`):
    - `template`: `id`, `name`, `kind: "form"`, `sectionIds`, and `form` (PDF title, subtitle, form code, header fields, proceed banner).
    - `sections`: sections and fields. Field types: `text`, `textarea`, `number`, `date`, `time`, `select`, `choice` (button group), `multi` (tick list with Other), `staffMulti` (tick several electricians plus typed lines for others), `passfail`, `signature`. Give a name field `staff: { licence, saa, remember }` to make it the electrician dropdown, and mark the linked fields `staffOf: "<name field>"` (see "Electrician list" below). Use `required`, `showIf: { field, in: [...] }` (`"*"` = any value), `badValues` (answer turns red and needs a note), `photoEvidence` (optional photo), `photoPrompt` (prompted photo, never blocks), `minOk` / `maxOk`. A section's `layout` (`details`, `checks`, `hazards`, `declaration`) sets how it prints. `config/forms/helpers.ts` has `yes()`, `hazardFields()` and `photosSection()`.
-   - `pdf`: `"take5"` (safety forms) or `"report"` (client report). `usesPlates` / `usesSignage` turn on the data plate step and the sticker check.
+   - `pdf`: `"take5"` (safety forms), `"report"` (client report) or `"noc"` (NOC & ESC: ESC draft + eNotice lodgement pack PDF + JSON). `usesPlates` / `usesSignage` turn on the data plate step and the sticker check.
+   - Optional `fromTest(values)` (fill from the latest test sheet / report for the job on the phone), `check(values)` (form-level rules that go red on save), and per-field `enotice` labels / section `enotice` screens for the lodgement pack.
    - `filename`, `matches` (recognises its saved PDFs so the job page can list them as done), `prefill(job)`, optional `suggest(job)` (default pick), `assistantContext`, `noteTitle`.
 2. Add it to `FORMS` in `config/forms/index.ts`. The picker shows it straight away, grouped by `group`.
 3. Add a test in `tests/forms.test.ts` (validation and a PDF render), then `npm test`.
@@ -30,6 +31,14 @@ Rules a form gets for free: missing required items go red on save, a field with 
 The sheet is aimed at solar PV and battery work in Western Australia: AS/NZS 3000 Section 8, AS/NZS 5033, AS/NZS 4777.1 and 4777.2, AS/NZS 5139, and the WA paperwork that follows (licence numbers, Notice of Completion, Electrical Safety Certificate). The how-to text on each check is guidance for a licensed electrician. The current standards and the manufacturer’s instructions take precedence.
 
 This repository is public. Do not commit API keys, `.env.local`, or real customer jobs. The built-in jobs are fictional.
+
+## NMI and meter number
+
+Every form and the report read the NMI and meter number from the ServiceM8 job description (`lib/parse/site-ids.ts`; labels like `NMI:`, `NMI -`, `Meter No:`, `Meter Number:`). They show "From job description" and stay editable. An NMI is checked: 10 characters (11 with the AEMO check digit), Western Power NMIs start 8001 or 8002, and the check digit must match. A wrong one goes red and blocks the save until fixed or marked not available.
+
+## NOC & ESC
+
+The "NOC & ESC" card prepares the WA Notice of Completion and Electrical Safety Certificate for lodgement in eNotice. Sections follow the eNotice screens. It prefills from the job (address split into eNotice fields, NMI/meter/RRN from the description, site contact), the latest test sheet or report saved on the phone (generators, inverters and batteries with serials, date tested, electrician), the electrician list and EC15355. Saving uploads three files to the job (`ESC-DRAFT-for-lodgement-…pdf`, `eNotice-lodgement-pack-…pdf` and `.json`) with the diary note "NOC/ESC prepared, NOT yet lodged". **The app never lodges anything.** Under r.52B(4D) of the Electricity (Licensing) Regulations 1991 the ESC must be prepared through eNotice, so the PDF is a draft only.
 
 ## Electrician list
 
@@ -266,6 +275,6 @@ The PDF is an A4 certificate: black header, yellow rule, the logo, the company n
 ## Offline
 
 - Drafts autosave in IndexedDB on the phone.
-- The service worker (`public/sw.js`) caches the shell, icons and pages you have opened. API calls are not cached. The file in git uses `infinity-shell-v7`, which is the cache name on the live worker. `vite build` rewrites `dist/client/sw.js` to `infinity-shell-<git sha>` (or `INFINITY_SW_VERSION` if that is set) so the next deploy drops the old shell cache without editing the file by hand.
+- The service worker (`public/sw.js`) caches the shell, icons and pages you have opened. API calls are not cached. The file in git uses `infinity-shell-v8`, which is the cache name on the live worker. `vite build` rewrites `dist/client/sw.js` to `infinity-shell-<git sha>` (or `INFINITY_SW_VERSION` if that is set) so the next deploy drops the old shell cache without editing the file by hand.
 - If save fails or the phone is offline, the PDF payload is queued and posted when the browser fires `online`.
 - The confirmation screen names the file and offers **Retry upload** if it did not land.

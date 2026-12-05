@@ -1,4 +1,4 @@
-import type { SectionDef, TemplateDef } from "@/lib/sheets/types";
+import type { FieldValue, SectionDef, TemplateDef } from "@/lib/sheets/types";
 
 /** What the form gets from the ServiceM8 job when it starts. */
 export type FormJob = {
@@ -8,6 +8,8 @@ export type FormJob = {
   companyName: string;
   description: string;
   purchaseOrder?: string;
+  /** Site contact from ServiceM8 (NOC owner/occupier). */
+  contact?: { name: string; phone: string; email: string };
 };
 
 export type FormFileContext = {
@@ -31,7 +33,7 @@ export type FormDefinition = {
   /** Sections owned by this form. template.sectionIds may also use the shared commissioning sections. */
   sections: SectionDef[];
   /** Shared PDF renderer: "take5" (safety forms), "report" (client report), "certificate" (test sheet). */
-  pdf: "take5" | "report" | "certificate";
+  pdf: "take5" | "report" | "certificate" | "noc";
   /** Start at the data plate photo step (plate prefill) before the form. */
   usesPlates?: boolean;
   /** Shows the signage photo step (sticker AI check). */
@@ -42,6 +44,14 @@ export type FormDefinition = {
   matches: RegExp;
   /** Values filled from the job when the form starts (tech name, date and time are added for every form). */
   prefill?: (job: FormJob) => Record<string, string>;
+  /** Usual answers (not from the job). Shown as "Usual answer, check it" and need confirming. */
+  defaults?: (job: FormJob) => Record<string, string>;
+  /** Company details (licence, registered name). */
+  companyValues?: () => Record<string, string>;
+  /** Values taken from the latest test sheet / report for the job (equipment, serials, results). */
+  fromTest?: (values: Record<string, FieldValue | undefined>) => Record<string, string>;
+  /** Form-level checks beyond required fields (e.g. "at least one contact"). Each message turns red and blocks the save. */
+  check?: (values: Record<string, FieldValue | undefined>) => { id: string; message: string }[];
   /** Picked by default on matching jobs. */
   suggest?: (job: FormJob) => boolean;
   /** One line for the AI assistant about what this form is for. */
