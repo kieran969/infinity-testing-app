@@ -76,7 +76,7 @@ export default function JobsPage() {
 
   return (
     <>
-      <Header title="OPEN JOBS" />
+      <Header title="JOBS" />
       <main className="px-4 py-4 max-w-lg mx-auto pb-16">
         <div className="flex items-center justify-between gap-3">
           <h1 className="text-2xl font-bold">Pick a job</h1>
