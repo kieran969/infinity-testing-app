@@ -3,11 +3,13 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
+import { ScanBanner } from "@/components/ScanBanner";
+import { startJobScan, useJobScan } from "@/lib/client/job-scan";
 import { listTemplates } from "@/lib/sheets/load";
 
 type Job = { uuid: string; jobNumber: string; address: string; companyName: string; description: string; status: string };
 type Note = { uuid: string; note: string };
-type Att = { uuid: string; name: string };
+type Att = { uuid: string; name: string; fileType?: string; timestamp?: string; kind?: "image" | "pdf" | "other" };
 
 export default function JobPage() {
   const params = useParams<{ id: string }>();
@@ -17,6 +19,7 @@ export default function JobPage() {
   const [attachments, setAttachments] = useState<Att[]>([]);
   const [templateId, setTemplateId] = useState("solar-battery");
   const [error, setError] = useState("");
+  const scan = useJobScan(params.id);
 
   useEffect(() => {
     fetch(`/api/jobs/${params.id}`)
@@ -33,6 +36,7 @@ export default function JobPage() {
         setJob(data.job);
         setNotes(data.notes || []);
         setAttachments(data.attachments || []);
+        if (data.job && data.vision === "openai") startJobScan(params.id, data.attachments || []);
       })
       .catch(() => setError("Could not load this job."));
   }, [params.id, router]);
@@ -65,11 +69,12 @@ export default function JobPage() {
         </ul>
         <h2 className="mt-6 font-bold">Photos on the job</h2>
         <div className="mt-2 flex gap-2 overflow-x-auto">
-          {attachments.map((att) => (
+          {attachments.filter((att) => att.kind !== "pdf" && att.kind !== "other").map((att) => (
             <img key={att.uuid} src={`/api/jobs/${job.uuid}/attachment/${att.uuid}`} alt={att.name} loading="lazy" decoding="async" className="h-24 w-24 shrink-0 object-cover border-2 border-ink" />
           ))}
           {attachments.length === 0 && <p className="text-sm text-muted">No photos yet.</p>}
         </div>
+        <ScanBanner scan={scan} jobId={params.id} onRetry={() => startJobScan(params.id, attachments, { force: true })} />
         <h2 className="mt-6 text-xl font-bold">Sheet</h2>
         <div className="mt-3 space-y-2">
           {listTemplates().map((template) => (

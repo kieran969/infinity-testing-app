@@ -5,7 +5,10 @@ import { useParams, useRouter } from "next/navigation";
 import { AssistantChat } from "@/components/AssistantChat";
 import { Header } from "@/components/Header";
 import { FieldControl, sectionFields } from "@/components/Fields";
+import { ScanBanner } from "@/components/ScanBanner";
 import { SignageBlock } from "@/components/SignageBlock";
+import { scanFields, startJobScan, useJobScan } from "@/lib/client/job-scan";
+import { enrichValues, mergeScanFields } from "@/lib/sheets/merge";
 import { draftKey, enqueueUpload, kvGet, kvSet } from "@/lib/client/db";
 import { applyDemoFill } from "@/lib/demo-fill";
 import { flattenFields, sectionsFor, signageFor, stringCountFrom } from "@/lib/sheets/load";
@@ -39,7 +42,8 @@ export default function SheetPage() {
   const [mode, setMode] = useState("mock");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [attachments, setAttachments] = useState<{ uuid: string; name: string }[]>([]);
+  const [attachments, setAttachments] = useState<{ uuid: string; name: string; kind?: "image" | "pdf" | "other"; timestamp?: string }[]>([]);
+  const scan = useJobScan(params.id);
   const [showErrors, setShowErrors] = useState(false);
   const pendingFocus = useRef<string | null>(null);
   const draftRef = useRef<SheetDraft | null>(null);
@@ -62,9 +66,27 @@ export default function SheetPage() {
       });
     fetch(`/api/jobs/${params.id}`)
       .then((r) => r.json())
-      .then((data) => setAttachments(data.attachments || []))
+      .then((data) => {
+        setAttachments(data.attachments || []);
+        if (data.vision === "openai") startJobScan(params.id, data.attachments || []);
+      })
       .catch(() => undefined);
   }, [params.id, router]);
+
+  // Late ServiceM8 scan results and datasheet / calculated values. Never replaces anything typed or confirmed.
+  const scanCount = scanFields(scan).length;
+  const hasDraft = !!draft;
+  useEffect(() => {
+    if (!hasDraft) return;
+    setDraft((d) => {
+      if (!d) return d;
+      const merged = mergeScanFields(d.values, scanFields(scan));
+      const enriched = enrichValues(merged.values);
+      if (!merged.changed.length && !enriched.changed.length) return d;
+      return { ...d, values: enriched.values as SheetDraft["values"] };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasDraft, scanCount, scan.status]);
 
   useEffect(() => {
     if (!draft) return;
@@ -151,7 +173,8 @@ export default function SheetPage() {
   const manualSignage = vision === "none";
 
   function setValue(id: string, next: FieldValue) {
-    setDraft({ ...draft!, values: { ...draft!.values, [id]: next } });
+    const values = enrichValues({ ...draft!.values, [id]: next }).values as SheetDraft["values"];
+    setDraft({ ...draft!, values });
   }
 
   function confirmStep() {
@@ -301,6 +324,7 @@ export default function SheetPage() {
         </h1>
         {section?.mandatory && <p className="mt-1 text-xs font-bold bg-ink text-sun inline-block px-2 py-1">MANDATORY · {section.standard}</p>}
         {section?.summary && <p className="mt-2 text-sm">{section.summary}</p>}
+        {scan.status === "reading" && <ScanBanner scan={scan} jobId={params.id} />}
         {!showErrors && blocked.length > 0 && (
           <p className="mt-3 text-sm font-bold">{progress.total - progress.done} required still to record or confirm.</p>
         )}
@@ -326,6 +350,7 @@ export default function SheetPage() {
                     jobId={draft.jobId}
                     value={draft.values[row.id] || { value: "" }}
                     siblings={siblings}
+                    allValues={draft.values}
                     onChange={(next) => setValue(row.id, next)}
                     error={messages[row.id]}
                   />

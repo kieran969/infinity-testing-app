@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { GUIDANCE_DISCLAIMER } from "@/config/theme";
 import { fileToDataUrl } from "@/lib/client/photos";
 import { repeatFieldId } from "@/lib/sheets/load";
-import { rangeWarning } from "@/lib/sheets/validate";
+import { dynamicLimits, limitText } from "@/lib/sheets/derive";
+import { fieldWarning, rangeWarning } from "@/lib/sheets/validate";
 import type { FieldDef, FieldValue, Guidance, SectionDef } from "@/lib/sheets/types";
 
 export function GuidancePanel({ guidance, forceOpen }: { guidance?: Guidance; forceOpen?: boolean }) {
@@ -84,6 +85,11 @@ function SourceFlag({
           <span className="text-xs font-bold truncate">{value.source.label}</span>
         </div>
         {value.source.excerpt && <p className="text-xs text-muted mt-1 line-clamp-2">{value.source.excerpt}</p>}
+        {value.source.url && (
+          <a className="text-xs underline" href={value.source.url} target="_blank" rel="noreferrer">
+            Datasheet
+          </a>
+        )}
       </div>
       {!value.confirmed && (
         <button type="button" className="tap px-3 bg-sun text-ink font-bold text-sm" onClick={onConfirm}>
@@ -101,6 +107,7 @@ export function FieldControl({
   value,
   jobId,
   siblings,
+  allValues,
   onChange,
   error,
 }: {
@@ -109,11 +116,20 @@ export function FieldControl({
   value: FieldValue;
   jobId: string;
   siblings: Record<string, FieldValue | undefined>;
+  /** Whole sheet, for limits that come from the data plate. */
+  allValues?: Record<string, FieldValue | undefined>;
   onChange: (next: FieldValue) => void;
   error?: string;
 }) {
   const expected = field.expectedField ? siblings[field.expectedField]?.value : undefined;
-  const warn = field.type === "number" && value.value && value.value !== "na" ? rangeWarning(field, value.value, expected) : null;
+  const limits = field.type === "number" && allValues ? dynamicLimits(id, allValues) : null;
+  const hint = limitText(limits, field.unit);
+  const warn =
+    field.type === "number" && value.value && value.value !== "na"
+      ? allValues
+        ? fieldWarning(field, id, value.value, allValues, expected)
+        : rangeWarning(field, value.value, expected)
+      : null;
   const set = (patch: Partial<FieldValue>) => onChange({ ...value, ...patch, confirmed: patch.confirmed ?? true });
   const shown = error;
   const errorId = `field-${id}-error`;
@@ -136,6 +152,11 @@ export function FieldControl({
         {field.unit && <span className="text-sm font-bold text-muted">{field.unit}</span>}
       </div>
       {field.hint && <p className="text-sm text-muted mt-1">{field.hint}</p>}
+      {hint && (
+        <p className="text-sm font-bold mt-1" data-testid={`expected-${id}`}>
+          {hint}
+        </p>
+      )}
 
       {field.type === "passfail" && (
         <div className="grid grid-cols-3 gap-2 mt-3" role="group" aria-label={field.label}>

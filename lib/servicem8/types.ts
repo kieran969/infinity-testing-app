@@ -22,6 +22,9 @@ export type AttachmentRecord = {
   name: string;
   fileType: string;
   contentType: string;
+  /** When it was added to the job diary (ServiceM8 local time). Newest first in lists. */
+  timestamp?: string;
+  kind?: "image" | "pdf" | "other";
 };
 
 export type DownloadedFile = {
