@@ -23,7 +23,7 @@ const qty = (id: string, label: string, extra: Partial<FieldDef> = {}): FieldDef
 export const nocSections: SectionDef[] = [
   {
     id: "noc-pn",
-    title: "1. Preliminary Notice",
+    title: "Preliminary Notice",
     summary: "In eNotice the NOC starts from the Preliminary Notice number. Most of the notice details below are entered (or amended) on the Preliminary Notice.",
     layout: "details",
     enotice: { notice: "NOC", screen: "Preliminary Notice Details", guidePage: 26 },
@@ -34,7 +34,7 @@ export const nocSections: SectionDef[] = [
   },
   {
     id: "noc-contractor",
-    title: "2. Electrical contractor",
+    title: "Electrical contractor",
     layout: "details",
     enotice: { notice: "PN", screen: "Electrical Contractor", guidePage: 11 },
     fields: [
@@ -45,7 +45,7 @@ export const nocSections: SectionDef[] = [
   },
   {
     id: "noc-type",
-    title: "3. Type of work",
+    title: "Type of work",
     summary: "Yes to the first question = existing supply (Alteration/Addition). No = new supply connection (New Installation, retailer details needed).",
     layout: "checks",
     enotice: { notice: "PN", screen: "Type of Work", guidePage: 12 },
@@ -56,7 +56,7 @@ export const nocSections: SectionDef[] = [
   },
   {
     id: "noc-meter",
-    title: "4. Meter and NMI",
+    title: "Meter and NMI",
     summary: "NMI and meter number are read from the ServiceM8 job description. eNotice validates the meter number and fills the address from it.",
     layout: "details",
     enotice: { notice: "PN", screen: "Meter Details", guidePage: 13 },
@@ -68,7 +68,7 @@ export const nocSections: SectionDef[] = [
   },
   {
     id: "noc-location",
-    title: "5. Installation location",
+    title: "Installation location",
     layout: "details",
     enotice: { notice: "PN", screen: "Installation Location", guidePage: 15, note: "Then Validate Address (Landgate / meter). Pick the suggested address if it matches." },
     fields: [
@@ -84,7 +84,7 @@ export const nocSections: SectionDef[] = [
   },
   {
     id: "noc-network",
-    title: "6. Network operator and retailer",
+    title: "Network operator and retailer",
     layout: "details",
     enotice: { notice: "PN", screen: "Network Operator", guidePage: 17, note: "Retailer is only shown for New Installations, and the NOC cannot be lodged for a new installation without it (NOC screen: Retailer Reference)." },
     fields: [
@@ -96,7 +96,7 @@ export const nocSections: SectionDef[] = [
   },
   {
     id: "noc-contacts",
-    title: "7. Contact details",
+    title: "Contact details",
     summary: "At least one name (owner/occupier or builder/client) and one phone or email. An email here makes eNotice send them a copy.",
     layout: "details",
     enotice: { notice: "PN", screen: "Contact Details", guidePage: 18 },
@@ -111,7 +111,7 @@ export const nocSections: SectionDef[] = [
   },
   {
     id: "noc-installation",
-    title: "8. Installation type",
+    title: "Installation type",
     layout: "details",
     enotice: { notice: "PN", screen: "Installation Type", guidePage: 19 },
     fields: [
@@ -121,7 +121,7 @@ export const nocSections: SectionDef[] = [
   },
   {
     id: "noc-details",
-    title: "9. Details of work",
+    title: "Details of work",
     layout: "details",
     enotice: { notice: "PN", screen: "Details of Work", guidePage: 20, note: "Points of supply and hazardous areas are hidden for Domestic." },
     fields: [
@@ -136,7 +136,7 @@ export const nocSections: SectionDef[] = [
   },
   {
     id: "noc-generators",
-    title: "10. Generators and energy sources",
+    title: "Generators and energy sources",
     summary: "Shown when you answer Yes above. Copied from Infinity's lodged eNotice NOCs (the public guide does not show this screen).",
     layout: "details",
     showIf: ifYes("generators"),
@@ -156,7 +156,7 @@ export const nocSections: SectionDef[] = [
   },
   {
     id: "noc-scope",
-    title: "11. Work scope",
+    title: "Work scope",
     summary: "Scope of work done under this notice (not including the existing installation). Number of altered/new items installed by you.",
     layout: "details",
     enotice: { notice: "PN", screen: "Details of Work Scope", guidePage: 21 },
@@ -173,7 +173,7 @@ export const nocSections: SectionDef[] = [
   },
   {
     id: "noc-items",
-    title: "12. Installation items",
+    title: "Installation items",
     summary: "Details of work done under this notice: number of altered/new items installed by you.",
     layout: "details",
     enotice: { notice: "PN", screen: "Installation Items", guidePage: 22, note: "With Consumer Mains = No, eNotice requires at least one installation item (unclear whether a generator counts; see report)." },
@@ -194,7 +194,7 @@ export const nocSections: SectionDef[] = [
   },
   {
     id: "noc-description",
-    title: "13. Work description",
+    title: "Work description",
     layout: "details",
     enotice: { notice: "PN", screen: "Work Description", guidePage: 23 },
     fields: [
@@ -204,7 +204,7 @@ export const nocSections: SectionDef[] = [
   },
   {
     id: "noc-general",
-    title: "14. General information",
+    title: "General information",
     layout: "checks",
     enotice: { notice: "PN", screen: "General Information", guidePage: 24 },
     fields: [
@@ -216,7 +216,7 @@ export const nocSections: SectionDef[] = [
   },
   {
     id: "noc-certify",
-    title: "15. Certification of electrical installing work",
+    title: "Certification of electrical installing work",
     layout: "checks",
     enotice: { notice: "NOC", screen: "Certification of Electrical Installing Work", guidePage: 28 },
     fields: [
@@ -240,7 +240,7 @@ export const nocSections: SectionDef[] = [
   },
   {
     id: "esc-details",
-    title: "16. Electrical Safety Certificate",
+    title: "Electrical Safety Certificate",
     summary: "Lodged in eNotice after the NOC, with the same E number. eNotice emails the ESC to the customer if their email is in Contact details; otherwise give them a copy yourself within 28 days.",
     layout: "checks",
     enotice: { notice: "ESC", screen: "Notice of Completion Details / Details of RCD Protection / Defect Details", guidePage: 30 },
@@ -253,7 +253,7 @@ export const nocSections: SectionDef[] = [
   },
   {
     id: "noc-signoff",
-    title: "17. Sign off (draft)",
+    title: "Sign off (draft)",
     summary:
       "I have prepared this NOC and ESC from the job and test records. They are NOT lodged. The electrical contractor's nominee or authorised electrician must review, certify and lodge them in eNotice.",
     layout: "declaration",
