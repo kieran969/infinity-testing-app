@@ -2,12 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { AssistantChat } from "@/components/AssistantChat";
 import { Header } from "@/components/Header";
 import { FieldControl, sectionFields } from "@/components/Fields";
 import { SignageBlock } from "@/components/SignageBlock";
 import { draftKey, enqueueUpload, kvGet, kvSet } from "@/lib/client/db";
 import { applyDemoFill } from "@/lib/demo-fill";
-import { sectionsFor, signageFor, stringCountFrom } from "@/lib/sheets/load";
+import { flattenFields, sectionsFor, signageFor, stringCountFrom } from "@/lib/sheets/load";
 import { blockingIssues, issuesById, issuesForDraft, requiredProgress } from "@/lib/sheets/validate";
 import type { FieldValue, SheetDraft } from "@/lib/sheets/types";
 
@@ -186,7 +187,13 @@ export default function SheetPage() {
         }),
       );
     }
-    const body = { templateId: sheet.templateId, values: sheet.values, signage: sheet.signage };
+    const body = {
+      templateId: sheet.templateId,
+      values: sheet.values,
+      signage: sheet.signage,
+      aiReview: sheet.aiReview,
+      includeAiReview: sheet.includeAiReview,
+    };
     setBusy(true);
     setError("");
     await kvSet(`pending:${sheet.jobId}`, body);
@@ -377,6 +384,20 @@ export default function SheetPage() {
             </ul>
           </div>
         )}
+        {current.id === "completion" && (
+          <label className="mt-4 flex items-start gap-3">
+            <input
+              type="checkbox"
+              className="mt-1 h-6 w-6"
+              checked={!!draft.includeAiReview}
+              onChange={(event) => setDraft({ ...draft, includeAiReview: event.target.checked })}
+            />
+            <span>
+              <span className="font-bold">Include AI review in the PDF</span>
+              <span className="block text-sm text-muted">Optional. It does not change the recorded results.</span>
+            </span>
+          </label>
+        )}
         {mode === "mock" && current.id === "completion" && (
           <button
             type="button"
@@ -388,6 +409,23 @@ export default function SheetPage() {
           </button>
         )}
       </main>
+      <AssistantChat
+        templateId={draft.templateId}
+        sectionId={current.kind === "section" ? current.id : undefined}
+        sectionTitle={current.title}
+        values={draft.values}
+        job={{
+          jobNumber: draft.values.jobNumber?.value,
+          address: draft.values.siteAddress?.value,
+          clientName: draft.values.clientName?.value,
+        }}
+        onFocus={(id) => {
+          const flat = flattenFields(draft.templateId, draft.values).find((item) => item.id === id);
+          jumpToIssue(id, flat?.section.id || current.id);
+          setShowErrors(true);
+        }}
+        onReview={(summary) => setDraft({ ...draft, aiReview: summary })}
+      />
       <div className="fixed bottom-0 inset-x-0 bg-ink p-3 flex gap-2 safe-bottom">
         <button type="button" className="tap px-4 bg-white text-ink font-bold" disabled={step === 0} onClick={() => setStep((s) => Math.max(0, s - 1))}>
           Back

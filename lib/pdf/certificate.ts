@@ -128,6 +128,8 @@ export async function renderCertificate(input: {
   clientName: string;
   values: Record<string, FieldValue>;
   signage: Record<string, SignageSectionState>;
+  aiReview?: string;
+  includeAiReview?: boolean;
 }): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
@@ -276,6 +278,16 @@ export async function renderCertificate(input: {
       ctx.page.drawImage(img, { x: MARGIN, y: ctx.y - 92, width: 140, height: 88 });
       ctx.y -= 98;
     }
+  }
+
+  if (input.includeAiReview && input.aiReview) {
+    ctx = ensure(ctx, 28);
+    ctx.y -= 8;
+    ctx.page.drawRectangle({ x: MARGIN, y: ctx.y - 16, width: PAGE_W - MARGIN * 2, height: 16, color: ink });
+    ctx.page.drawText("AI REVIEW  |  GUIDANCE ONLY", { x: MARGIN + 6, y: ctx.y - 12, size: 8, font: bold, color: sun });
+    ctx.y -= 22;
+    ctx = text(ctx, input.aiReview, MARGIN, 8, font, ink);
+    ctx = text(ctx, "This review did not change the recorded results. The standards take precedence.", MARGIN, 7, font, muted);
   }
 
   const signature = await embedData(doc, input.values.signature?.value);
