@@ -325,6 +325,6 @@ The PDF is an A4 certificate: black header, yellow rule, the logo, the company n
 ## Offline
 
 - Drafts autosave in IndexedDB on the phone.
-- The service worker (`public/sw.js`) caches the shell, icons and pages you have opened. API calls are not cached. The file in git uses `infinity-shell-v9`, which is the cache name on the live worker. `vite build` rewrites `dist/client/sw.js` to `infinity-shell-<git sha>` (or `INFINITY_SW_VERSION` if that is set) so the next deploy drops the old shell cache without editing the file by hand.
+- The service worker (`public/sw.js`) caches the shell, icons and pages you have opened. API calls are not cached. The file in git uses `infinity-shell-v10`, which is the cache name on the live worker. `vite build` rewrites `dist/client/sw.js` to `infinity-shell-<git sha>` (or `INFINITY_SW_VERSION` if that is set) so the next deploy drops the old shell cache without editing the file by hand.
 - If save fails or the phone is offline, the PDF payload is queued and posted when the browser fires `online`.
 - The confirmation screen names the file and offers **Retry upload** if it did not land.
