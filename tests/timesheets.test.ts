@@ -320,3 +320,54 @@ describe("SMS fallback is off", () => {
     expect(toE164Au("0400 000 001")).toBe("+61400000001");
   });
 });
+
+describe("Staff & PINs", () => {
+  it("a reset stores the new PIN hashed, the old PIN and old phone stop working, status shows sign-in", async () => {
+    const { refreshPinOverrides, accountForPin: forPin } = await import("@/lib/accounts");
+    const { POST: resetPOST } = await import("@/app/api/admin/staff/[id]/pin/route");
+    const { GET: staffGET } = await import("@/app/api/admin/staff/route");
+    const { GET: syncGET } = await import("@/app/api/admin/staff/pin-sync/route");
+    await refreshPinOverrides(true);
+    const login = await authPOST(new Request("http://x/api/auth", { method: "POST", headers: { "cf-connecting-ip": "5.5.5.5" }, body: JSON.stringify({ pin: "111111" }) }));
+    expect(login.status).toBe(200);
+    const samCookie = `${cookieName()}=${sessionCookie(accountById("sam-example")!)}`;
+    expect(sessionFrom(samCookie)?.staffId).toBe("sam-example");
+    const admin = { headers: { cookie: `${cookieName()}=${sessionCookie(accountById("kim-admin")!)}` } };
+    let st = (await (await staffGET(new Request("http://x/api/admin/staff", admin))).json()) as { staff: { id: string; signedIn: boolean }[]; remindersOn: number; timesheetStaff: number };
+    expect(st.staff.find((s) => s.id === "sam-example")!.signedIn).toBe(true);
+    expect(st.timesheetStaff).toBe(3);
+    // staff can't reset
+    expect((await resetPOST(new Request("http://x", { method: "POST", headers: { cookie: samCookie } }), { params: Promise.resolve({ id: "alex-sample" }) })).status).toBe(403);
+    nowMs += 60_000;
+    const r = await resetPOST(new Request("http://x", { method: "POST", ...admin }), { params: Promise.resolve({ id: "sam-example" }) });
+    const body = (await r.json()) as { pin: string; mobile: string; sms: string };
+    expect(r.status).toBe(200);
+    expect(body.pin).toMatch(/^\d{6}$/);
+    expect(body.mobile).toBe("+61400000001");
+    expect(body.sms).toBe(`Your Infinity App PIN is ${body.pin} – open https://infinity-testing-app.kieran-88b.workers.dev, add to Home Screen, sign in and tap Turn on reminders`);
+    expect(JSON.stringify(core.pinOverrides())).not.toContain(body.pin);
+    expect(forPin("111111")).toBeUndefined();
+    expect(forPin(body.pin)?.id).toBe("sam-example");
+    expect(sessionFrom(samCookie)).toBeNull();
+    st = (await (await staffGET(new Request("http://x/api/admin/staff", admin))).json()) as typeof st;
+    expect(st.staff.find((s) => s.id === "sam-example")!.signedIn).toBe(false);
+    expect(core.auditFor("2000-01-01", "2100-01-01").some((a) => a.entity === "pin" && a.action === "reset")).toBe(true);
+    // pin-sync gives ciphertext only (none without a sync key) and needs auth
+    expect((await syncGET(new Request("http://x/api/admin/staff/pin-sync"))).status).toBe(401);
+    expect(((await (await syncGET(new Request("http://x/api/admin/staff/pin-sync", admin))).json()) as { resets: unknown[] }).resets).toEqual([]);
+    const { setPinOverrides } = await import("@/lib/accounts");
+    setPinOverrides([]);
+  });
+
+  it("encrypts the new PIN for the box when a sync key is set", async () => {
+    const { generateKeyPairSync, privateDecrypt, constants } = await import("crypto");
+    const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    process.env.PIN_SYNC_PUBLIC_KEY = publicKey.export({ type: "spki", format: "der" }).toString("base64");
+    const { encryptForSync, maskMobile } = await import("@/lib/pins/sync");
+    const c = (await encryptForSync({ pin: "123456" }))!;
+    delete process.env.PIN_SYNC_PUBLIC_KEY;
+    expect(c).not.toContain("123456");
+    expect(JSON.parse(privateDecrypt({ key: privateKey, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" }, Buffer.from(c, "base64")).toString()).pin).toBe("123456");
+    expect(maskMobile("0400 000 001")).toBe("04xx xxx 001");
+  });
+});

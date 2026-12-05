@@ -59,6 +59,9 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS once_keys (key TEXT PRIMARY KEY, at TEXT)`,
   `CREATE TABLE IF NOT EXISTS client_ops (client_id TEXT PRIMARY KEY, at TEXT)`,
   `CREATE TABLE IF NOT EXISTS login_fails (ip TEXT PRIMARY KEY, count INTEGER, first_at TEXT)`,
+  // PIN resets from the Office view. pin_cipher = the new PIN encrypted to the box's sync key (never readable here).
+  `CREATE TABLE IF NOT EXISTS pin_overrides (staff_id TEXT PRIMARY KEY, pin_hash TEXT NOT NULL, pin_cipher TEXT, updated_at TEXT, updated_by TEXT)`,
+  `CREATE TABLE IF NOT EXISTS staff_seen (staff_id TEXT PRIMARY KEY, last_login TEXT, last_seen TEXT)`,
   `CREATE INDEX IF NOT EXISTS entries_day ON entries(day)`,
   `CREATE INDEX IF NOT EXISTS leave_days ON leave(start_day, end_day)`,
   `CREATE INDEX IF NOT EXISTS audit_staff ON audit(staff_id, at)`,
@@ -495,5 +498,57 @@ export class TimesheetCore {
 
   loginOk(ip: string): void {
     this.sql.run(`DELETE FROM login_fails WHERE ip = ?`, ip);
+  }
+
+  // ---- PIN resets and sign-in status ----
+
+  setPinOverride(staffId: string, pinHash: string, cipher: string | null, actor: string): { updatedAt: string } {
+    const at = this.now().toISOString();
+    this.sql.run(
+      `INSERT INTO pin_overrides (staff_id, pin_hash, pin_cipher, updated_at, updated_by) VALUES (?,?,?,?,?)
+       ON CONFLICT(staff_id) DO UPDATE SET pin_hash=excluded.pin_hash, pin_cipher=excluded.pin_cipher, updated_at=excluded.updated_at, updated_by=excluded.updated_by`,
+      staffId, pinHash, cipher, at, actor,
+    );
+    this.audit(actor, staffId, "pin", staffId, "reset", null, null, "PIN reset from the Office view");
+    return { updatedAt: at };
+  }
+
+  pinOverrides(): { staffId: string; pinHash: string; updatedAt: string }[] {
+    return this.sql.all(`SELECT staff_id, pin_hash, updated_at FROM pin_overrides`).map((r) => ({ staffId: String(r.staff_id), pinHash: String(r.pin_hash), updatedAt: String(r.updated_at) }));
+  }
+
+  pinCiphers(): { staffId: string; cipher: string; updatedAt: string; updatedBy: string }[] {
+    return this.sql
+      .all(`SELECT staff_id, pin_cipher, updated_at, updated_by FROM pin_overrides WHERE pin_cipher IS NOT NULL`)
+      .map((r) => ({ staffId: String(r.staff_id), cipher: String(r.pin_cipher), updatedAt: String(r.updated_at), updatedBy: String(r.updated_by || "") }));
+  }
+
+  markLogin(staffId: string): void {
+    const at = this.now().toISOString();
+    this.sql.run(`INSERT INTO staff_seen (staff_id, last_login, last_seen) VALUES (?,?,?) ON CONFLICT(staff_id) DO UPDATE SET last_login=excluded.last_login, last_seen=excluded.last_seen`, staffId, at, at);
+  }
+
+  /** Updates at most every 10 minutes per person. */
+  markSeen(staffId: string): void {
+    const at = this.now();
+    const cutoff = new Date(at.getTime() - 10 * 60 * 1000).toISOString();
+    this.sql.run(`UPDATE staff_seen SET last_seen = ? WHERE staff_id = ? AND (last_seen IS NULL OR last_seen < ?)`, at.toISOString(), staffId, cutoff);
+  }
+
+  staffStatus(staffIds: string[]): { staffId: string; lastLogin: string | null; lastSeen: string | null; pinChangedAt: string | null; devices: number; lastCheckIn: string | null }[] {
+    return staffIds.map((id) => {
+      const seen = this.sql.all(`SELECT last_login, last_seen FROM staff_seen WHERE staff_id = ?`, id)[0];
+      const pin = this.sql.all(`SELECT updated_at FROM pin_overrides WHERE staff_id = ?`, id)[0];
+      const devices = Number(this.sql.all(`SELECT COUNT(*) AS n FROM push_subs WHERE staff_id = ?`, id)[0]?.n || 0);
+      const last = this.sql.all(`SELECT MAX(start_at) AS s FROM entries WHERE staff_id = ? AND start_at IS NOT NULL`, id)[0];
+      return {
+        staffId: id,
+        lastLogin: seen?.last_login ? String(seen.last_login) : null,
+        lastSeen: seen?.last_seen ? String(seen.last_seen) : null,
+        pinChangedAt: pin?.updated_at ? String(pin.updated_at) : null,
+        devices,
+        lastCheckIn: last?.s ? String(last.s) : null,
+      };
+    });
   }
 }

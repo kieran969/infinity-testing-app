@@ -97,7 +97,13 @@ node scripts/make-staff-accounts.mjs --staff <private>/timesheet-staff.json --sm
 npx wrangler secret put STAFF_ACCOUNTS < <private>/staff-accounts.json
 ```
 
-Never commit those files. Changing a person's PIN logs out their old phone. The shared `APP_PIN` still works as an
+Never commit those files. Changing a person's PIN logs out their old phone.
+
+**Office → Staff & PINs** (`/admin/staff`, admins only) shows who is signed in on a phone, who has reminders on and
+their last check-in. **Reset PIN** makes a new random PIN, stores it hashed in the Durable Object (it overrides
+`STAFF_ACCOUNTS`), signs the old phone out, and shows the PIN once with **Copy** and **Text it to them** (an `sms:` link
+on the admin's own phone, prefilled with the ServiceM8 mobile). The new PIN is also kept encrypted to
+`PIN_SYNC_PUBLIC_KEY`; `scripts/sync-staff-pins.mjs` (run on the box with the private key) writes it into the private PIN list. The shared `APP_PIN` still works as an
 office/admin login. Logins last 180 days on the phone. 8 wrong PINs in 15 minutes locks that address for 15 minutes.
 
 ### Secrets and flags

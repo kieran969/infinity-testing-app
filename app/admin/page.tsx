@@ -83,6 +83,14 @@ export default function AdminPage() {
           ))}
         </div>
         {error && <p className="mt-3 border-2 border-danger bg-red-50 text-danger font-bold p-3">{error}</p>}
+        {data && (
+          <Link href="/admin/staff" className="mt-3 flex items-center justify-between bg-white border-2 border-ink p-3" data-testid="reminders-summary">
+            <span>
+              Reminders on: <b className={data.staff.filter((s) => s.timesheet && s.devices > 0).length < data.staff.filter((s) => s.timesheet).length ? "text-danger" : "text-ok"}>{data.staff.filter((s) => s.timesheet && s.devices > 0).length} of {data.staff.filter((s) => s.timesheet).length}</b>
+            </span>
+            <span className="font-bold underline">Staff & PINs ›</span>
+          </Link>
+        )}
 
         {tab === "week" && (
           <>

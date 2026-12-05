@@ -14,6 +14,18 @@ export function PushPrompt() {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
 
+  // Already allowed on this phone: make sure the subscription is saved for whoever is signed in now
+  // (after a PIN reset, or when a phone changes hands). Once per app start.
+  useEffect(() => {
+    if (path === "/" || typeof Notification === "undefined" || Notification.permission !== "granted" || !("serviceWorker" in navigator)) return;
+    if (sessionStorage.getItem("push-resynced")) return;
+    sessionStorage.setItem("push-resynced", "1");
+    navigator.serviceWorker.ready
+      .then((reg) => reg.pushManager.getSubscription())
+      .then((sub) => sub && fetch("/api/push", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sub.toJSON()) }))
+      .catch(() => undefined);
+  }, [path]);
+
   useEffect(() => {
     if (path === "/") return;
     if (typeof Notification === "undefined" || Notification.permission !== "default") return;
