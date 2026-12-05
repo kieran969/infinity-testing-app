@@ -1,9 +1,10 @@
 import { createHash } from "crypto";
 import { rateLimit, runAssistant, type AssistantRequest } from "@/lib/assistant";
 import { withSession } from "@/lib/http";
+import { loadBrandTable } from "@/lib/warranty/flow";
 
 export async function POST(request: Request) {
-  return withSession(request, async () => {
+  return withSession(request, async (session) => {
     const key = createHash("sha256").update(request.headers.get("cookie") || "anon").digest("hex").slice(0, 16);
     if (!rateLimit(key)) {
       return Response.json({ error: "Too many questions. Wait a few minutes and try again." }, { status: 429 });
@@ -13,13 +14,15 @@ export async function POST(request: Request) {
       return Response.json({ error: "Say what you want checked." }, { status: 400 });
     }
     try {
+      await loadBrandTable();
       const result = await runAssistant({
         intent: body.intent,
         templateId: body.templateId || undefined,
         sectionId: body.sectionId,
         values: body.values || {},
         job: body.job,
-        messages: (body.messages || []).slice(-6),
+        messages: (body.messages || []).slice(-6).map((t) => ({ role: t.role === "assistant" ? "assistant" : "user", content: String(t.content || "").slice(0, 2000) })),
+        admin: session.role === "admin",
       });
       return Response.json(result);
     } catch (error) {

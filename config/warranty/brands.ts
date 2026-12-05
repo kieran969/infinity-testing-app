@@ -348,3 +348,26 @@ export const SM8_WARRANTY = {
   /** Jobs already in one of these categories keep it. */
   keepCategories: ["a183cbde-acd7-496c-badb-23e04af4064b" /* Inverter Swap */, "481c1d9c-3b85-45f8-bf39-23e04fe4a60b" /* Battery */],
 } as const;
+
+/** The active brand table as prompt text for the assistant (term, claim window, evidence, labour, pre-approval). */
+export function brandTableText(): string {
+  return activeBrands()
+    .map((b) => {
+      const ev = b.evidence.map((e) => EVIDENCE_LABELS[e] || e);
+      const req = (b.onRequest || []).map((e) => `${EVIDENCE_LABELS[e] || e} (on request)`);
+      return [
+        `- ${b.name}: Route: ${b.route}`,
+        `Term: ${b.termText}`,
+        `Claim window: ${b.claimWindowText}`,
+        `Brand evidence (on top of the form's common photos and tests): ${[...ev, ...req].join("; ") || "none extra"}`,
+        `Labour: ${b.labour || "not stated"}`,
+        b.preApproval ? "Needs RMA / written approval before any swap or paid labour." : "",
+        b.registrationMatters ? "Registration on the brand platform changes the term: check it." : "",
+        b.returnRule ? `Faulty unit return: ${b.returnRule}` : "",
+        (b as { playbookGaps?: string }).playbookGaps ? `Unverified: ${(b as { playbookGaps?: string }).playbookGaps}` : "",
+      ]
+        .filter(Boolean)
+        .join(" | ");
+    })
+    .join("\n");
+}

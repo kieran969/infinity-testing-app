@@ -18,6 +18,7 @@ export function GlobalAssistant() {
       sectionTitle={onForm ? ctx.sectionTitle : undefined}
       values={onForm ? ctx.values || {} : {}}
       job={onJob ? ctx.job : undefined}
+      jobId={onJob ? ctx.jobId : undefined}
       onFocus={(id) => ctx.onFocus?.(id)}
       onReview={(summary) => ctx.onReview?.(summary)}
     />
