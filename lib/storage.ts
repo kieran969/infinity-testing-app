@@ -1,5 +1,7 @@
 import { assetsBinding, sheetsBucket } from "./env";
 
+const memory = new Map<string, { bytes: Uint8Array; contentType: string }>();
+
 /** Public files (logo, sample nameplates) from the Workers assets binding, or disk in tests. */
 export async function loadPublicFile(publicPath: string): Promise<Uint8Array> {
   const path = publicPath.startsWith("/") ? publicPath : `/${publicPath}`;
@@ -24,11 +26,15 @@ export async function putSheetObject(key: string, bytes: Uint8Array, contentType
     await bucket.put(key, bytes, { httpMetadata: { contentType } });
     return;
   }
-  const { mkdir, writeFile } = await import("node:fs/promises");
-  const { join } = await import("node:path");
-  const dir = join(process.cwd(), ".data", "uploads");
-  await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, key), bytes);
+  try {
+    const { mkdir, writeFile } = await import("node:fs/promises");
+    const { join } = await import("node:path");
+    const dir = join(process.cwd(), ".data", "uploads");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, key), bytes);
+  } catch {
+    memory.set(key, { bytes, contentType });
+  }
 }
 
 export async function getSheetObject(key: string): Promise<{ bytes: Uint8Array; contentType: string } | null> {
@@ -41,6 +47,8 @@ export async function getSheetObject(key: string): Promise<{ bytes: Uint8Array; 
       contentType: object.httpMetadata?.contentType || "application/octet-stream",
     };
   }
+  const remembered = memory.get(key);
+  if (remembered) return remembered;
   try {
     const { readFile } = await import("node:fs/promises");
     const { join } = await import("node:path");

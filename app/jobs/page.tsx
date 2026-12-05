@@ -11,7 +11,7 @@ export default function JobsPage() {
   const router = useRouter();
   const [jobs, setJobs] = useState<Job[]>([]);
   const [q, setQ] = useState("");
-  const [mode, setMode] = useState("mock");
+  const [mode, setMode] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
