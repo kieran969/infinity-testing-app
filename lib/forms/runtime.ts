@@ -36,6 +36,16 @@ export function startValues(
     if (!value) continue;
     out[id] = { value, confirmed: true, source: jobSource };
   }
+  if (job.contact) {
+    const contactSource = { kind: "job" as const, label: `ServiceM8 job contact (${job.jobNumber})`, confidence: "high" as const };
+    for (const [id, value] of [["ownerName", job.contact.name], ["ownerPhone", job.contact.phone], ["ownerEmail", job.contact.email]]) {
+      if (value && ids.has(id) && out[id]?.value === value) out[id] = { value, confirmed: true, source: contactSource };
+    }
+  }
+  const companySource = { kind: "company" as const, label: "Company details", confidence: "high" as const };
+  for (const [id, value] of Object.entries(form.companyValues?.() || {})) if (value && ids.has(id)) out[id] = { value, confirmed: true, source: companySource };
+  const usual = { kind: "calculated" as const, label: "Usual answer, check it", confidence: "medium" as const };
+  for (const [id, value] of Object.entries(form.defaults?.(job) || {})) if (value && ids.has(id) && !out[id]?.value) out[id] = { value, confirmed: false, source: usual };
   if (form.fromTest && related) {
     const testSource = { kind: "document" as const, label: related.label, confidence: "high" as const };
     for (const [id, value] of Object.entries(form.fromTest(related.values))) {

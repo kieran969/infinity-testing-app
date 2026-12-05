@@ -44,6 +44,10 @@ export type FormDefinition = {
   matches: RegExp;
   /** Values filled from the job when the form starts (tech name, date and time are added for every form). */
   prefill?: (job: FormJob) => Record<string, string>;
+  /** Usual answers (not from the job). Shown as "Usual answer, check it" and need confirming. */
+  defaults?: (job: FormJob) => Record<string, string>;
+  /** Company details (licence, registered name). */
+  companyValues?: () => Record<string, string>;
   /** Values taken from the latest test sheet / report for the job (equipment, serials, results). */
   fromTest?: (values: Record<string, FieldValue | undefined>) => Record<string, string>;
   /** Form-level checks beyond required fields (e.g. "at least one contact"). Each message turns red and blocks the save. */

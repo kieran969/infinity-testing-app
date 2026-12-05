@@ -34,9 +34,9 @@ export async function relatedTestValues(jobId: string): Promise<{ label: string;
     if (draft?.values && (!best || (draft.updatedAt || "") > (best.updatedAt || ""))) best = draft;
   }
   if (done && (!best || done.savedAt >= (best.updatedAt || ""))) {
-    return { label: `From the saved ${done.name} on this phone`, values: done.values };
+    return { label: "From the saved test report", values: done.values };
   }
-  if (best) return { label: `From the ${getForm(best.templateId)?.template.name || "test sheet"} draft on this phone`, values: best.values };
-  if (done) return { label: `From the saved ${done.name} on this phone`, values: done.values };
+  if (best) return { label: "From the test sheet draft", values: best.values };
+  if (done) return { label: "From the saved test report", values: done.values };
   return undefined;
 }

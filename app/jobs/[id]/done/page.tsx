@@ -107,7 +107,7 @@ function DoneInner() {
         )}
         {pdfUrl && (
           <a className="tap mt-6 inline-flex items-center px-4 bg-sun text-ink font-bold" href={pdfUrl} target="_blank" rel="noreferrer">
-            Open the PDF
+            {result?.escPdfBase64 ? "Open the lodgement pack" : "Open the PDF"}
           </a>
         )}
         {result?.escPdfBase64 && (

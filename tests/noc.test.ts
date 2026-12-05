@@ -68,6 +68,10 @@ describe("NOC & ESC form", () => {
     expect(v.customerRef.value).toBe("123456789012");
     expect(v.networkOperator.value).toBe("Western Power");
     expect(v.contractorLicence.value).toBe("EC15355");
+    expect(v.contractorLicence.source?.label).toBe("Company details");
+    expect(v.pnStatus.source?.label).toBe("Usual answer, check it");
+    expect(v.pnStatus.confirmed).toBe(false);
+    expect(v.ownerName.source?.label).toMatch(/job contact/);
     expect(v.ownerName.value).toBe("Sam Sample");
     expect(v.suburb.value).toBe("Scarborough");
     expect(v.genPvKw.value).toBe("6.6");

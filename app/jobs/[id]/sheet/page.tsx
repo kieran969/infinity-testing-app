@@ -498,7 +498,7 @@ export default function SheetPage() {
             data-testid="demo-fill"
             onClick={() => setDraft(applyFormDemoFill(draft, draft.values.signature?.value?.startsWith("data:") ? draft.values.signature.value : scribble(), staff[0]))}
           >
-            Mock only: fill a sample Take 5
+            {draft.templateId.startsWith("take5") ? "Mock only: fill a sample Take 5" : "Mock only: fill sample answers"}
           </button>
         )}
         {mode === "mock" && current.id === "completion" && (

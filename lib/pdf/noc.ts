@@ -22,8 +22,14 @@ function header(kit: Kit, title: string, subtitle: string, meta: [string, string
   kit.page.drawRectangle({ x: 0, y: top - 98, width: PAGE_W, height: 6, color: sun });
   if (kit.logo) kit.page.drawImage(kit.logo, { x: M, y: top - 80, width: 64, height: 66 });
   const tx = M + (kit.logo ? 76 : 0);
-  kit.page.drawText(pdfSafe(title), { x: tx, y: top - 36, size: 17, font: kit.bold, color: paper });
-  kit.page.drawText(pdfSafe(subtitle), { x: tx, y: top - 54, size: 9.5, font: kit.bold, color: sun });
+  const room = PAGE_W - M - 170 - 10 - tx;
+  const fit = (t: string, size: number) => {
+    let s = size;
+    while (s > 6 && kit.bold.widthOfTextAtSize(pdfSafe(t), s) > room) s -= 0.25;
+    return s;
+  };
+  kit.page.drawText(pdfSafe(title), { x: tx, y: top - 36, size: fit(title, 17), font: kit.bold, color: paper });
+  kit.page.drawText(pdfSafe(subtitle), { x: tx, y: top - 54, size: fit(subtitle, 9.5), font: kit.bold, color: sun });
   kit.page.drawText(pdfSafe(`${REGISTERED_NAME} | ${company.contractorLicence}`), { x: tx, y: top - 68, size: 8, font: kit.font, color: paper });
   const bx = PAGE_W - M - 170;
   kit.page.drawRectangle({ x: bx, y: top - 84, width: 170, height: 72, color: paper });
@@ -91,7 +97,7 @@ export async function renderEscDraft(input: Input): Promise<Uint8Array> {
   const kit = await startKit();
   const meta: [string, string][] = [
     ["Job", input.jobNumber],
-    ["Notice no.", v(values, "nocNumber") || v(values, "pnNumber") || "Not lodged"],
+    ["E number", v(values, "nocNumber") || v(values, "pnNumber") || "Not lodged"],
     ["Meter no.", v(values, "meterNumber")],
     ["Prepared", perthStamp(when)],
   ];
@@ -253,7 +259,7 @@ export async function renderLodgementPack(input: Input, pack: EnoticePack = buil
       const y0 = kit.y;
       if (!f.applies) kit.page.drawRectangle({ x: M, y: y0 - h + 2, width: INNER, height: h - 2, color: soft });
       kit.y -= 3;
-      text(kit, `${f.enoticeLabel}${f.required ? " *" : ""}`, M + 4, 7.5, { color: muted, width: labelW - 8, gap: 2 });
+      text(kit, `${f.enoticeLabel.replace(/\s*\*\s*$/, "")}${f.required ? " *" : ""}`, M + 4, 7.5, { color: muted, width: labelW - 8, gap: 2 });
       kit.y = y0 - 3;
       text(kit, value, M + labelW, 8.5, { font: kit.bold, color: !f.applies ? muted : !f.value && f.required ? danger : ink, width: INNER - labelW - 6 });
       if (f.source && f.applies) text(kit, f.source, M + labelW, 6.5, { color: muted, width: INNER - labelW - 6 });

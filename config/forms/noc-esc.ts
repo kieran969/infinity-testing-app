@@ -28,7 +28,7 @@ export const nocSections: SectionDef[] = [
     layout: "details",
     enotice: { notice: "NOC", screen: "Preliminary Notice Details", guidePage: 26 },
     fields: [
-      { id: "pnStatus", label: "Preliminary Notice", type: "choice", options: ["Lodged", "Not required"], required: true, enotice: "Preliminary Notice not required (tick if not required)" },
+      { id: "pnStatus", label: "Preliminary Notice", type: "choice", options: ["Lodged", "Not required"], required: true, enotice: "Preliminary Notice Number, or tick 'Preliminary Notice not required'" },
       { id: "pnNumber", label: "Preliminary Notice number", type: "text", required: true, placeholder: "E1234567", showIf: { field: "pnStatus", in: ["Lodged"] }, enotice: "Preliminary Notice Number" },
     ],
   },
@@ -300,9 +300,6 @@ export const nocEsc: FormDefinition = {
     const ids = parseSiteIds(job.description);
     const addr = splitAddress(job.address);
     const out: Record<string, string> = {
-      pnStatus: "Lodged",
-      contractorName: "Infinity Electrical & Solar Pty Ltd",
-      contractorLicence: company.contractorLicence,
       jobReference: job.jobNumber,
       lotNumber: addr.lot || "",
       unitNumber: addr.unit || "",
@@ -313,24 +310,27 @@ export const nocEsc: FormDefinition = {
       ownerName: job.contact?.name || job.companyName.replace(/^Sample:\s*/i, ""),
       ownerPhone: job.contact?.phone || "",
       ownerEmail: job.contact?.email || "",
-      installationType: "Domestic",
-      units: "1",
-      generators: "Yes",
-      meterType: "Direct",
-      connectionType: "Permanent",
-      notResponsible: "No",
-      networkAttendance: "No",
-      nonCompliant: "No",
-      part2: "Yes",
-      testResultsFile: `Infinity-Solar-Test-Report-${job.jobNumber}.pdf (from ServiceM8)`,
+      testResultsFile: `Infinity-Solar-Test-Report-${job.jobNumber}.pdf (on the ServiceM8 job)`,
     };
     if (ids.nmi) out.nmi = ids.nmi.value;
     if (ids.meterNumber) out.meterNumber = ids.meterNumber.value;
-    if (ids.retailerRef) out.customerRef = ids.retailerRef.value;
     if (/^800[12]/.test(ids.nmi?.value || "")) out.networkOperator = "Western Power";
     if (/synergy/i.test(job.description)) out.retailerName = "Synergy";
     return out;
   },
+  companyValues: () => ({ contractorName: "Infinity Electrical & Solar Pty Ltd", contractorLicence: company.contractorLicence }),
+  defaults: () => ({
+    pnStatus: "Lodged",
+    installationType: "Domestic",
+    units: "1",
+    generators: "Yes",
+    meterType: "Direct",
+    connectionType: "Permanent",
+    notResponsible: "No",
+    networkAttendance: "No",
+    nonCompliant: "No",
+    part2: "Yes",
+  }),
   fromTest: (values) => {
     const t = fromTestValues(values);
     const out: Record<string, string> = { ...t };
