@@ -27,7 +27,7 @@ Open that URL on your phone or in a narrow browser window. With no ServiceM8 key
 
 1. Search for job **10482**, Banksia Court.
 2. Choose **Solar + Battery**.
-3. On each data plate, use the matching photo already on the job (or the camera).
+3. Data-plate and sticker photos are optional. Use a job photo or the camera when you have one. You can still type the details.
 4. Confirm the prefilled values. Each one shows where it came from and a confidence flag. Empty means nothing supported it.
 5. Record the tests. Pass / Fail / N/A, or a number. Out-of-range readings (insulation under 1 MΩ, Voc more than 5% from expected) are flagged.
 6. On signage, the sample photos are checked against the sticker list.
@@ -109,7 +109,7 @@ Nameplates and signage photos are read on the server.
 | `mock` | Fixed readings for the sample nameplate files, and a fixed signage result for the sample label photos |
 | `none` | No vision. Type the sheet. Signage becomes a tick box per area |
 
-OpenAI reads the job notes and the photos. It must quote the note for a text fact, and it must omit anything it cannot see on a plate or sticker. The reply is JSON. Fields that are not quoted, or that use an unknown shape, are dropped. What remains is still shown with a source and a confidence flag, and the electrician confirms it before the sheet can be saved. Small serials are easy to misread. Mock vision returns nothing for a photo that is not one of the sample attachments, so a camera shot in the demo stays blank until `OPENAI_API_KEY` is set. Signage then falls back to the manual tick for that area. There is no Workers AI binding.
+A yellow **AI** button on the test sheet opens a chat. **Check my results** explains suspicious readings without changing them. **How do I do this test?** uses the guidance already stored on that section. The assistant needs `OPENAI_API_KEY` and a network connection; offline it says “AI needs signal”. You can optionally include the review in the PDF. OpenAI reads the job notes and the photos. It must quote the note for a text fact, and it must omit anything it cannot see on a plate or sticker. The reply is JSON. Fields that are not quoted, or that use an unknown shape, are dropped. What remains is still shown with a source and a confidence flag, and the electrician confirms it before the sheet can be saved. Small serials are easy to misread. Mock vision returns nothing for a photo that is not one of the sample attachments, so a camera shot in the demo stays blank until `OPENAI_API_KEY` is set. Signage then falls back to the manual tick for that area. There is no Workers AI binding.
 
 ## What is on the sheet
 

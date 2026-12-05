@@ -14,6 +14,8 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       templateId?: string;
       values?: Record<string, FieldValue>;
       signage?: Record<string, SignageSectionState>;
+      aiReview?: string;
+      includeAiReview?: boolean;
     };
     const template = getTemplate(body.templateId || "");
     if (!template) return Response.json({ error: "Unknown template." }, { status: 400 });
@@ -34,6 +36,8 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       clientName: job.companyName,
       values,
       signage,
+      aiReview: body.includeAiReview ? body.aiReview : undefined,
+      includeAiReview: !!body.includeAiReview,
     });
     const note = buildSummaryNote({
       templateId: template.id,
@@ -41,6 +45,8 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       address: job.address,
       values,
       filename,
+      aiReview: body.includeAiReview ? body.aiReview : undefined,
+      includeAiReview: !!body.includeAiReview,
     });
     const saved = await saveSheetToJob(id, filename, pdf, note);
     return Response.json({

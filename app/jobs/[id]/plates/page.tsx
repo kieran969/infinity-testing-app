@@ -45,13 +45,6 @@ function PlatesInner() {
     setPlates((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
   }
 
-  const ready = slots.every((slot) => {
-    const state = plates[slot.id];
-    if (!state) return false;
-    if (state.unavailable) return !!state.reason.trim();
-    return state.photos.length > 0;
-  });
-
   async function addFile(slotId: string, file: File) {
     const dataUrl = await fileToDataUrl(file);
     const state = plates[slotId];
@@ -129,7 +122,7 @@ function PlatesInner() {
       <Header back={`/jobs/${params.id}`} title="DATA PLATES" />
       <main className="px-4 py-4 max-w-lg mx-auto pb-28" data-testid="plates">
         <h1 className="text-2xl font-bold">Photograph the data plates</h1>
-        <p className="text-sm mt-2">One sharp photo of each plate. Skip a plate only if you cannot get it, and say why. Nothing is guessed.</p>
+        <p className="text-sm mt-2">Photos are optional. A missing plate photo will not stop you saving. Type any details the photo does not fill in.</p>
         <div className="mt-4 space-y-4">
           {slots.map((slot) => {
             const state = plates[slot.id] || { photos: [], unavailable: false, reason: "" };
@@ -194,7 +187,7 @@ function PlatesInner() {
         {error && <p className="mt-4 font-bold text-danger">{error}</p>}
       </main>
       <div className="fixed bottom-0 inset-x-0 bg-ink p-3 safe-bottom">
-        <button type="button" disabled={!ready || busy} className="tap w-full max-w-lg mx-auto block bg-sun text-ink font-bold text-lg disabled:opacity-40" onClick={continueSheet}>
+        <button type="button" disabled={busy} className="tap w-full max-w-lg mx-auto block bg-sun text-ink font-bold text-lg disabled:opacity-40" onClick={continueSheet}>
           {busy ? "Reading plates…" : "Prefill the sheet"}
         </button>
       </div>

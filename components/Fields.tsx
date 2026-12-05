@@ -7,8 +7,11 @@ import { repeatFieldId } from "@/lib/sheets/load";
 import { rangeWarning } from "@/lib/sheets/validate";
 import type { FieldDef, FieldValue, Guidance, SectionDef } from "@/lib/sheets/types";
 
-export function GuidancePanel({ guidance }: { guidance?: Guidance }) {
+export function GuidancePanel({ guidance, forceOpen }: { guidance?: Guidance; forceOpen?: boolean }) {
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (forceOpen) setOpen(true);
+  }, [forceOpen]);
   if (!guidance) return null;
   return (
     <div className="mt-2">
@@ -99,6 +102,7 @@ export function FieldControl({
   jobId,
   siblings,
   onChange,
+  error,
 }: {
   field: FieldDef;
   id: string;
@@ -106,15 +110,26 @@ export function FieldControl({
   jobId: string;
   siblings: Record<string, FieldValue | undefined>;
   onChange: (next: FieldValue) => void;
+  error?: string;
 }) {
   const expected = field.expectedField ? siblings[field.expectedField]?.value : undefined;
   const warn = field.type === "number" && value.value && value.value !== "na" ? rangeWarning(field, value.value, expected) : null;
   const set = (patch: Partial<FieldValue>) => onChange({ ...value, ...patch, confirmed: patch.confirmed ?? true });
+  const shown = error;
+  const errorId = `field-${id}-error`;
+  const inputId = `input-${id}`;
 
   return (
-    <div className="bg-surface border border-line p-3" data-testid={`field-${id}`}>
+    <div
+      id={`field-${id}`}
+      tabIndex={-1}
+      data-testid={`field-${id}`}
+      aria-invalid={shown ? true : undefined}
+      aria-describedby={shown ? errorId : undefined}
+      className={`p-3 border-2 ${shown ? "border-alert bg-red-50" : "border-line bg-surface"}`}
+    >
       <div className="flex items-start justify-between gap-3">
-        <label className="font-bold leading-tight" htmlFor={id}>
+        <label className="font-bold leading-tight" htmlFor={inputId}>
           {field.label}
           {field.required && <span className="text-danger"> *</span>}
         </label>
@@ -123,7 +138,7 @@ export function FieldControl({
       {field.hint && <p className="text-sm text-muted mt-1">{field.hint}</p>}
 
       {field.type === "passfail" && (
-        <div className="grid grid-cols-3 gap-2 mt-3">
+        <div className="grid grid-cols-3 gap-2 mt-3" role="group" aria-label={field.label}>
           {(
             [
               ["pass", "Pass"],
@@ -147,7 +162,7 @@ export function FieldControl({
 
       {field.type === "number" && value.value !== "na" && (
         <input
-          id={id}
+          id={inputId}
           inputMode="decimal"
           className={`mt-3 w-full text-2xl font-bold border-2 px-3 py-3 ${warn ? "border-danger bg-red-50" : "border-ink bg-white"}`}
           value={value.value}
@@ -157,7 +172,7 @@ export function FieldControl({
 
       {(field.type === "text" || field.type === "date") && value.value !== "na" && (
         <input
-          id={id}
+          id={inputId}
           type={field.type === "date" ? "datetime-local" : "text"}
           className="mt-3 w-full text-lg border-2 border-ink px-3 py-3 bg-white"
           value={value.value}
@@ -168,7 +183,7 @@ export function FieldControl({
 
       {field.type === "textarea" && (
         <textarea
-          id={id}
+          id={inputId}
           className="mt-3 w-full min-h-28 text-lg border-2 border-ink px-3 py-3 bg-white"
           value={value.value}
           onChange={(e) => set({ value: e.target.value })}
@@ -177,7 +192,7 @@ export function FieldControl({
 
       {field.type === "select" && value.value !== "na" && (
         <select
-          id={id}
+          id={inputId}
           className="mt-3 w-full tap text-lg border-2 border-ink px-3 bg-white"
           value={value.value}
           onChange={(e) => set({ value: e.target.value })}
@@ -228,9 +243,14 @@ export function FieldControl({
         />
       )}
 
-      {warn && <p className="mt-2 font-bold text-danger">Out of range: {warn}</p>}
+      {warn && !shown && <p className="mt-2 font-bold text-alert">{warn}</p>}
+      {shown && (
+        <p id={errorId} className="mt-2 font-bold text-alert" role="alert">
+          {shown}
+        </p>
+      )}
       <SourceFlag value={value} jobId={jobId} onConfirm={() => onChange({ ...value, confirmed: true })} />
-      <GuidancePanel guidance={field.guidance} />
+      <GuidancePanel guidance={field.guidance} forceOpen={!!shown} />
       {field.photoEvidence && (
         <label className="mt-3 tap inline-flex items-center px-3 bg-ink text-sun font-bold cursor-pointer">
           Photo of this check

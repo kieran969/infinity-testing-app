@@ -11,6 +11,8 @@ export function buildSummaryNote(input: {
   address: string;
   values: Record<string, FieldValue>;
   filename: string;
+  aiReview?: string;
+  includeAiReview?: boolean;
 }): string {
   const template = getTemplate(input.templateId);
   const result = val(input.values, "overallResult");
@@ -41,6 +43,9 @@ export function buildSummaryNote(input: {
   if (parallel) lines.push(`No parallel MEN: ${parallel}${input.values.noParallelMen?.note ? ` (${input.values.noParallelMen.note})` : ""}`);
   const defects = val(input.values, "defects");
   lines.push(`Defects: ${defects || "not recorded"}`);
+  if (input.includeAiReview && input.aiReview) {
+    lines.push(`AI review (guidance only): ${input.aiReview.replace(/\s+/g, " ").slice(0, 400)}`);
+  }
   lines.push(`Sheet: ${input.filename}`);
   return lines.join("\n");
 }

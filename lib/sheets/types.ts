@@ -134,5 +134,7 @@ export type SheetDraft = {
   values: Record<string, FieldValue>;
   plates: Record<string, PlateSlotState>;
   signage: Record<string, SignageSectionState>;
+  aiReview?: string;
+  includeAiReview?: boolean;
   updatedAt: string;
 };
