@@ -8,6 +8,7 @@ import { draftKeyFor, formNote, formsDone, groups, startValues, suggestedGroup }
 import { renderReport } from "@/lib/pdf/report";
 import { renderTake5 } from "@/lib/pdf/take5";
 import { flattenFields, getForm, sectionsFor, signageFor, signsFor } from "@/lib/sheets/load";
+import { exampleRoster } from "@/lib/staff";
 import { blockingIssues, issuesForDraft } from "@/lib/sheets/validate";
 import type { FieldValue, SheetDraft } from "@/lib/sheets/types";
 
@@ -25,7 +26,7 @@ const solarJob = { uuid: "job-sol", jobNumber: "4232", address: "8C Marchwood Bo
 
 function draftFor(templateId: string, job = pfmJob): SheetDraft {
   const form = getForm(templateId)!;
-  return { jobId: job.uuid, templateId, values: startValues(form, job, { name: "Alex Morgan", licence: "EW184422" }), plates: {}, signage: {}, updatedAt: "" };
+  return { jobId: job.uuid, templateId, values: startValues(form, job, exampleRoster[0]), plates: {}, signage: {}, updatedAt: "" };
 }
 
 afterEach(() => {
@@ -61,8 +62,9 @@ describe("form registry", () => {
     expect(values.loc8Job.value).toBe("JOB-0868251");
     expect(values.worksOrder.value).toBe("11280400 1");
     expect(values.siteAddress.value).toBe("1/8 Challenger Avenue, Parmelia WA 6167");
-    expect(values.techName.value).toBe("Alex Morgan");
-    expect(values.signLicence.value).toBe("EW184422");
+    expect(values.techName.value).toBe(exampleRoster[0].name);
+    expect(values.techSaa.value).toBe(exampleRoster[0].saa);
+    expect(values.signLicence.value).toBe(exampleRoster[0].licence);
     const solar = draftFor("take5-solar", solarJob as never).values;
     expect(solar.customerName.value).toBe("Sample Client");
     expect(solar.system.value).toMatch(/^6\.6kW Solar system/);

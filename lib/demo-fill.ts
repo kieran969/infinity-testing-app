@@ -1,6 +1,7 @@
 import { flattenFields, signageFor } from "@/lib/sheets/load";
 import { rangeWarning } from "@/lib/sheets/validate";
 import type { FieldValue, SheetDraft } from "@/lib/sheets/types";
+import { exampleRoster, fillStaffDefaults, type StaffMember } from "@/lib/staff";
 
 const PARALLEL_NOTE =
   "Checked with the grid connected and again in backup. One MEN at the main switchboard. No second neutral-earth link from the inverter or battery.";
@@ -12,8 +13,8 @@ function stamp(): string {
 }
 
 /** Mock-mode helper. Does not invent measured readings. Empty checks become Pass, empty numbers become N/A with a reason. */
-export function applyDemoFill(draft: SheetDraft, signature: string): SheetDraft {
-  const values: Record<string, FieldValue> = { ...draft.values };
+export function applyDemoFill(draft: SheetDraft, signature: string, person: StaffMember | undefined = exampleRoster[0]): SheetDraft {
+  const values: Record<string, FieldValue> = fillStaffDefaults(flattenFields(draft.templateId, draft.values), { ...draft.values }, person);
   for (const flat of flattenFields(draft.templateId, values)) {
     const current = values[flat.id] || { value: "" };
     if (current.source && current.value.trim() && current.value !== "na") {

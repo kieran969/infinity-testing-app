@@ -1,4 +1,5 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage, type PDFImage } from "pdf-lib";
+import { credentials } from "@/lib/staff";
 import { company } from "@/config/company";
 import { theme, GUIDANCE_DISCLAIMER } from "@/config/theme";
 import { loadPublicFile } from "@/lib/storage";
@@ -160,9 +161,10 @@ export async function renderCertificate(input: {
     ["Address", input.address || input.values.siteAddress?.value || ""],
     ["Job", input.jobNumber],
     ["NMI", input.values.nmi?.value || ""],
-    ["Electrician", `${input.values.installerName?.value || ""}  ${input.values.installerLicence?.value || ""}`.trim()],
+    ["Electrician", input.values.installerName?.value || ""],
+    ["Licence", input.values.installerLicence?.value || ""],
     ["Contractor", input.values.contractorLicence?.value || company.contractorLicence],
-    ["CEC", input.values.cecNumber?.value || ""],
+    ["SAA", input.values.cecNumber?.value === "na" ? "N/A" : input.values.cecNumber?.value || ""],
     ["Tested", input.values.testedAt?.value || ""],
     ["NOC", input.values.nocNumber?.value === "na" ? input.values.nocNumber?.naReason || "N/A" : input.values.nocNumber?.value || ""],
     ["ESC", input.values.escNumber?.value === "na" ? input.values.escNumber?.naReason || "N/A" : input.values.escNumber?.value || ""],
@@ -300,7 +302,7 @@ export async function renderCertificate(input: {
     ctx.y -= 52;
   }
   ctx = text(ctx, input.values.installerName?.value || "", MARGIN, 9, bold, ink);
-  ctx = text(ctx, `Licence ${input.values.installerLicence?.value || ""}`, MARGIN, 8, font, muted);
+  ctx = text(ctx, credentials(input.values.installerLicence?.value, input.values.cecNumber?.value === "na" ? "" : input.values.cecNumber?.value) || "Licence -", MARGIN, 8, font, muted);
   ctx.y -= 6;
   ctx = text(ctx, GUIDANCE_DISCLAIMER, MARGIN, 7, font, muted, PAGE_W - MARGIN * 2);
 

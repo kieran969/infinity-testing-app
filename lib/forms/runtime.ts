@@ -1,6 +1,7 @@
 import { FORMS, type FormDefinition, type FormJob } from "@/config/forms";
 import { flattenFields, getForm } from "@/lib/sheets/load";
 import type { FieldValue } from "@/lib/sheets/types";
+import { staffLine } from "@/lib/staff";
 
 const p2 = (n: number) => String(n).padStart(2, "0");
 
@@ -16,7 +17,7 @@ export function localStamp(when: Date): string {
 export function startValues(
   form: FormDefinition,
   job: FormJob,
-  profile: { name?: string; licence?: string },
+  profile: { id?: string; name?: string; licence?: string; saa?: string },
   now = new Date(),
 ): Record<string, FieldValue> {
   const fromJob = form.prefill ? form.prefill(job) : {};
@@ -32,13 +33,18 @@ export function startValues(
     out[id] = { value, confirmed: true, source: jobSource };
   }
   const device = { kind: "device" as const, label: "Saved on this phone", confidence: "high" as const };
-  const set = (id: string, value: string | undefined, source?: FieldValue["source"]) => {
-    if (value && ids.has(id) && !out[id]?.value) out[id] = { value, confirmed: true, ...(source ? { source } : {}) };
+  const set = (id: string, value: string | undefined, source?: FieldValue["source"], staffId?: string) => {
+    if (value && ids.has(id) && !out[id]?.value) out[id] = { value, confirmed: true, ...(source ? { source } : {}), ...(staffId ? { staffId } : {}) };
   };
-  set("techName", profile.name, device);
-  set("techLicence", profile.licence, device);
-  set("signName", profile.name, device);
-  set("signLicence", profile.licence, device);
+  // The electrician last picked on this phone is the default for the lead and sign-off blocks.
+  for (const [name, licence, saa] of [
+    ["techName", "techLicence", "techSaa"],
+    ["signName", "signLicence", "signSaa"],
+  ]) {
+    set(name, profile.name, device, profile.id);
+    set(licence, profile.licence, device, profile.id);
+    set(saa, profile.saa, device, profile.id);
+  }
   set("workDate", auDate(now));
   set("timeOnSite", `${p2(now.getHours())}:${p2(now.getMinutes())}`);
   set("signedAt", localStamp(now));
@@ -106,7 +112,7 @@ export function formNote(input: {
       return `${flat.field.label} (${v(`${key}.before`) || "?"} → ${v(`${key}.after`) || "?"})`;
     });
   if (present.length) lines.push(`Hazards: ${present.join("; ")}`);
-  if (v("signName")) lines.push(`Signed: ${v("signName")}${v("signLicence") ? ` (${v("signLicence")})` : ""}`);
+  if (v("signName")) lines.push(`Signed: ${staffLine({ name: v("signName"), licence: v("signLicence"), saa: v("signSaa") })}`);
   if (v("overallResult")) lines.push(`Overall result: ${v("overallResult").toUpperCase()}`);
   if (v("recommendations")) lines.push(`Recommendations: ${v("recommendations").slice(0, 300)}`);
   return lines.join("\n");

@@ -1,9 +1,10 @@
 import { flattenFields } from "@/lib/sheets/load";
 import type { FieldValue, SheetDraft } from "@/lib/sheets/types";
+import { exampleRoster, fillStaffDefaults, type StaffMember } from "@/lib/staff";
 
 /** Mock-mode helper for the Take 5s: answers every empty item with a sensible safe answer. Two hazards marked present. */
-export function applyFormDemoFill(draft: SheetDraft, signature: string): SheetDraft {
-  const values: Record<string, FieldValue> = { ...draft.values };
+export function applyFormDemoFill(draft: SheetDraft, signature: string, person: StaffMember | undefined = exampleRoster[0]): SheetDraft {
+  const values: Record<string, FieldValue> = fillStaffDefaults(flattenFields(draft.templateId, draft.values), { ...draft.values }, person);
   let presentCount = 0;
   // Two passes so fields revealed by an answer (showIf) are filled too.
   for (let pass = 0; pass < 3; pass++) {

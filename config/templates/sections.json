@@ -78,7 +78,7 @@
       },
       {
         "id": "installerName",
-        "label": "Electrician name",
+        "label": "Electrician",
         "type": "text",
         "required": true,
         "allowNa": false,
@@ -87,6 +87,11 @@
           "steps": [
             "The person on site who tested and signs this sheet."
           ]
+        },
+        "staff": {
+          "licence": "installerLicence",
+          "saa": "cecNumber",
+          "remember": true
         }
       },
       {
@@ -101,7 +106,8 @@
             "Enter the individual electrical worker licence number of the person signing."
           ],
           "acceptable": "Current WA electrical worker licence."
-        }
+        },
+        "staffOf": "installerName"
       },
       {
         "id": "contractorLicence",
@@ -119,17 +125,19 @@
       },
       {
         "id": "cecNumber",
-        "label": "CEC accreditation number",
+        "label": "SAA accreditation number",
         "type": "text",
         "required": true,
         "allowNa": true,
         "guidance": {
-          "clause": "Clean Energy Council",
+          "clause": "Solar Accreditation Australia (formerly CEC)",
           "steps": [
-            "Enter the CEC accreditation number for the accredited installer or designer for this system.",
-            "Use N/A only if this job is electrical work outside CEC accreditation, and say why."
+            "Filled from the staff list when you pick the electrician.",
+            "For a subcontractor, enter their SAA accreditation number.",
+            "Use N/A only if this job is electrical work outside SAA accreditation, and say why."
           ]
-        }
+        },
+        "staffOf": "installerName"
       },
       {
         "id": "nocNumber",

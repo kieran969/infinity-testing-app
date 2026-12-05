@@ -88,7 +88,8 @@ function cover(kit: Kit, input: Input, title: string) {
     ["Site address", (v(values, "siteAddress") || input.address).replace(/\s*\n\s*/g, ", ")],
     ["Job number", `#${input.jobNumber}`],
     ["Date tested", shownValue({ id: "testedAt", field: { id: "testedAt", label: "", type: "date" } } as FlatField, values.testedAt) || "-"],
-    ["Technician", `${v(values, "installerName") || "-"}${v(values, "installerLicence") ? `  (licence ${v(values, "installerLicence")})` : ""}`],
+    ["Technician", v(values, "installerName") || "-"],
+    ["Licence / SAA", [v(values, "installerLicence") ? `Licence ${v(values, "installerLicence")}` : "", v(values, "cecNumber") && v(values, "cecNumber") !== "na" ? `SAA ${v(values, "cecNumber")}` : ""].filter(Boolean).join("  |  ") || "-"],
   ];
   if (v(values, "nmi")) rows.push(["NMI", v(values, "nmi")]);
   const cardH = rows.length * 18 + 16;
@@ -277,6 +278,7 @@ async function signOff(kit: Kit, input: Input) {
   const rows: [string, string][] = [
     ["Technician", v(values, "installerName")],
     ["Licence", v(values, "installerLicence")],
+    ["SAA no.", v(values, "cecNumber") === "na" ? "N/A" : v(values, "cecNumber")],
     ["Contractor", `Infinity Electrical & Solar Pty Ltd (${company.contractorLicence})`],
     ["Date", shownValue({ id: "testedAt", field: { id: "testedAt", label: "", type: "date" } } as FlatField, values.testedAt)],
   ];

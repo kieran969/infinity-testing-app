@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { StaffMultiPicker, StaffPicker } from "@/components/StaffFields";
 import { GUIDANCE_DISCLAIMER } from "@/config/theme";
 import { fileToDataUrl } from "@/lib/client/photos";
 import { fieldVisible, repeatFieldId } from "@/lib/sheets/load";
@@ -109,6 +110,7 @@ export function FieldControl({
   siblings,
   allValues,
   onChange,
+  onSet,
   error,
 }: {
   field: FieldDef;
@@ -119,6 +121,8 @@ export function FieldControl({
   /** Whole sheet, for limits that come from the data plate. */
   allValues?: Record<string, FieldValue | undefined>;
   onChange: (next: FieldValue) => void;
+  /** Set several fields at once (staff picker fills name, licence and SAA). */
+  onSet?: (patch: Record<string, FieldValue>) => void;
   error?: string;
 }) {
   const expected = field.expectedField ? siblings[field.expectedField]?.value : undefined;
@@ -132,6 +136,7 @@ export function FieldControl({
       : null;
   const set = (patch: Partial<FieldValue>) => onChange({ ...value, ...patch, confirmed: patch.confirmed ?? true });
   const shown = error;
+  const fromRoster = Boolean(field.staffOf && value.staffId && value.staffId !== "other" && value.value);
   const errorId = `field-${id}-error`;
   const inputId = `input-${id}`;
 
@@ -252,16 +257,31 @@ export function FieldControl({
         />
       )}
 
-      {(field.type === "text" || field.type === "date") && value.value !== "na" && (
+      {field.staff && (
+        <StaffPicker
+          field={field}
+          id={id}
+          value={value}
+          allValues={allValues || {}}
+          onSet={(patch) => (onSet ? onSet(patch) : patch[id] && onChange(patch[id]))}
+        />
+      )}
+
+      {field.type === "staffMulti" && <StaffMultiPicker field={field} id={id} value={value} onChange={onChange} />}
+
+      {(field.type === "text" || field.type === "date") && !field.staff && value.value !== "na" && (
         <input
           id={inputId}
           type={field.type === "date" ? "datetime-local" : "text"}
-          className="mt-3 w-full text-lg border-2 border-ink px-3 py-3 bg-white"
+          className={`mt-3 w-full text-lg border-2 px-3 py-3 ${fromRoster ? "border-line bg-paper font-bold" : "border-ink bg-white"}`}
           value={value.value}
-          placeholder={field.placeholder}
-          onChange={(e) => set({ value: e.target.value })}
+          readOnly={fromRoster}
+          data-testid={field.staffOf ? `staff-detail-${id}` : undefined}
+          placeholder={field.staffOf && !fromRoster ? "Type for a subcontractor" : field.placeholder}
+          onChange={(e) => set({ value: e.target.value, staffId: field.staffOf ? "other" : value.staffId })}
         />
       )}
+      {fromRoster && <p className="text-xs text-muted mt-1">From the Infinity staff list. Pick Other above to type different details.</p>}
 
       {field.type === "textarea" && (
         <textarea
