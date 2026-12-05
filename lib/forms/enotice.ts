@@ -93,7 +93,7 @@ export function buildEnoticePack(input: { jobNumber: string; address: string; va
   }
   add(FLOW.PN, "Review and Certify", [], {
     guidePage: 25,
-    action: pnLodged ? "Already lodged. Do not lodge a second Preliminary Notice." : "Lodge Preliminary Notice (needs Kieran's approval).",
+    action: pnLodged ? "Already lodged. Do not lodge a second Preliminary Notice." : "Lodge Preliminary Notice (Nominee checks every screen first).",
   });
 
   // B. Notice of Completion
@@ -113,7 +113,7 @@ export function buildEnoticePack(input: { jobNumber: string; address: string; va
     guidePage: 28,
     note: `Upload the test report and a switchboard photo if wanted. Electrician: pick from the list, else type the licence number.`,
   });
-  add(FLOW.NOC, "Review and Certify", [], { guidePage: 29, action: "Lodge Notice of Completion (needs Kieran's approval). Due within 3 working days of completing the work (r.52)." });
+  add(FLOW.NOC, "Review and Certify", [], { guidePage: 29, action: "Lodge Notice of Completion (Nominee checks every screen first). Due within 3 working days of completing the work (r.52)." });
 
   // C. Electrical Safety Certificate
   const esc = section("esc-details");
@@ -124,7 +124,7 @@ export function buildEnoticePack(input: { jobNumber: string; address: string; va
   add(FLOW.ESC, "Defect Details", escFields.slice(3), { guidePage: 32 });
   add(FLOW.ESC, "Review and Certify", [], {
     guidePage: 33,
-    action: "Lodge Electrical Safety Certificate (needs Kieran's approval). Due within 28 days (r.52B). eNotice emails it to the customer only if their email is in Contact Details; otherwise give them a copy.",
+    action: "Lodge Electrical Safety Certificate (Nominee checks every screen first). Due within 28 days (r.52B). eNotice emails it to the customer only if their email is in Contact Details; otherwise give them a copy.",
   });
 
   const warnings: string[] = [];
