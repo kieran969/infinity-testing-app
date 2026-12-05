@@ -1,47 +1,82 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
 
-type Job = { uuid: string; jobNumber: string; status: string; address: string; companyName: string; description: string };
+type Job = {
+  uuid: string;
+  jobNumber: string;
+  status: string;
+  address: string;
+  companyName: string;
+  description: string;
+  purchaseOrder?: string;
+  active?: boolean;
+};
 
 export default function JobsPage() {
   const router = useRouter();
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [total, setTotal] = useState(0);
   const [q, setQ] = useState("");
+  const [shownFor, setShownFor] = useState("");
   const [mode, setMode] = useState("");
   const [error, setError] = useState("");
+  const [warning, setWarning] = useState("");
   const [loading, setLoading] = useState(true);
+  const latest = useRef(0);
+  const first = useRef(true);
 
   async function load(query = q) {
+    const id = ++latest.current;
     setLoading(true);
-    const res = await fetch(`/api/jobs?q=${encodeURIComponent(query)}`);
-    if (res.status === 401) {
-      router.replace("/");
-      return;
-    }
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Could not load jobs.");
-      setLoading(false);
-      return;
-    }
-    setJobs(data.jobs || []);
-    setMode(data.mode || "mock");
     setError("");
-    setLoading(false);
+    try {
+      const res = await fetch(`/api/jobs?q=${encodeURIComponent(query.trim())}`);
+      if (res.status === 401) {
+        router.replace("/");
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (id !== latest.current) return; // a newer search has started
+      if (!res.ok) {
+        setJobs([]);
+        setTotal(0);
+        setError(data.error || `Search failed (${res.status}). Check your signal and try again.`);
+      } else {
+        setJobs(data.jobs || []);
+        setTotal(data.total ?? (data.jobs || []).length);
+        setWarning(data.warning || "");
+        setMode(data.mode || "");
+      }
+      setShownFor(query.trim());
+    } catch {
+      if (id !== latest.current) return;
+      setJobs([]);
+      setTotal(0);
+      setError("Could not reach the server. Check your signal and try again.");
+      setShownFor(query.trim());
+    } finally {
+      if (id === latest.current) setLoading(false);
+    }
   }
 
   useEffect(() => {
-    load("");
+    if (first.current) {
+      first.current = false;
+      load("");
+      return;
+    }
+    const timer = setTimeout(() => load(q), 350);
+    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [q]);
 
   return (
     <>
-      <Header title="OPEN JOBS" />
+      <Header title="JOBS" />
       <main className="px-4 py-4 max-w-lg mx-auto pb-16">
         <div className="flex items-center justify-between gap-3">
           <h1 className="text-2xl font-bold">Pick a job</h1>
@@ -66,8 +101,12 @@ export default function JobsPage() {
         >
           <input
             data-testid="job-search"
-            className="tap flex-1 border-2 border-ink px-3 text-lg"
-            placeholder="Job number, client or address"
+            className="tap min-w-0 flex-1 border-2 border-ink px-3 text-lg"
+            placeholder="Job no., work order, client or address"
+            type="search"
+            inputMode="search"
+            autoComplete="off"
+            enterKeyHint="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
@@ -75,8 +114,25 @@ export default function JobsPage() {
             Search
           </button>
         </form>
-        {error && <p className="mt-4 font-bold text-danger">{error}</p>}
-        {loading && <p className="mt-6">Loading jobs…</p>}
+        {error && (
+          <div className="mt-4 border-2 border-danger p-3" role="alert" data-testid="job-search-error">
+            <p className="font-bold text-danger">{error}</p>
+            <button type="button" className="mt-2 font-bold underline" onClick={() => load(q)}>
+              Try again
+            </button>
+          </div>
+        )}
+        {warning && !error && <p className="mt-3 text-sm font-bold">{warning}</p>}
+        {loading && <p className="mt-4" aria-live="polite">{q.trim() ? `Searching for “${q.trim()}”…` : "Loading jobs…"}</p>}
+        {!loading && !error && jobs.length > 0 && (
+          <p className="mt-3 text-sm text-muted" data-testid="job-search-count">
+            {shownFor
+              ? total > jobs.length
+                ? `Top ${jobs.length} of ${total} jobs matching “${shownFor}”`
+                : `${total} job${total === 1 ? "" : "s"} matching “${shownFor}”`
+              : `${total} open work order${total === 1 ? "" : "s"}. Search finds any job, including completed ones.`}
+          </p>
+        )}
         <ul className="mt-4 space-y-3">
           {jobs.map((job) => (
             <li key={job.uuid}>
@@ -85,13 +141,23 @@ export default function JobsPage() {
                   <span className="text-2xl font-bold">{job.jobNumber}</span>
                   <span className="text-xs font-bold bg-ink text-sun px-2 py-1">{job.status}</span>
                 </div>
+                {job.purchaseOrder && (
+                  <p className="mt-1 text-sm font-bold" data-testid="job-po">
+                    WO/PO: <span className="font-mono">{job.purchaseOrder}</span>
+                  </p>
+                )}
                 <p className="font-bold mt-1">{job.companyName}</p>
                 <p className="text-muted">{job.address}</p>
+                {job.active === false && <p className="mt-1 text-xs font-bold text-danger">Deleted in ServiceM8</p>}
               </Link>
             </li>
           ))}
         </ul>
-        {!loading && jobs.length === 0 && <p className="mt-6">No open jobs match that search.</p>}
+        {!loading && !error && jobs.length === 0 && (
+          <p className="mt-6 font-bold" data-testid="job-search-empty">
+            {shownFor ? `No jobs found for “${shownFor}”. Check the job number, work order, client or street name.` : "No open work orders right now. Search to find any job."}
+          </p>
+        )}
       </main>
     </>
   );

@@ -2,6 +2,7 @@ import { readEnv } from "@/lib/env";
 import { apiBase, serviceMode } from "@/lib/mode";
 import { getSheetObject, loadPublicFile, putSheetObject } from "@/lib/storage";
 import { attachmentFile, MOCK_ATTACHMENTS, MOCK_JOBS, MOCK_NOTES } from "./mock-data";
+import { searchJobs, stripJobPrefix, toIndexedJob, type IndexedJob } from "./search";
 import type { AttachmentRecord, DownloadedFile, JobRecord, NoteRecord, SaveResult, UploadResult } from "./types";
 
 type FetchInit = { method?: string; headers?: Record<string, string>; body?: BodyInit | null };
@@ -36,51 +37,97 @@ export function mapJob(raw: Record<string, unknown>, companyName = ""): JobRecor
     description: asText(raw.job_description),
     companyName: companyName || asText(raw.company_name || raw.billing_contact),
     companyUuid: asText(raw.company_uuid) || undefined,
+    purchaseOrder: asText(raw.purchase_order_number).trim() || undefined,
   };
 }
 
-export async function listJobs(query: string): Promise<JobRecord[]> {
-  if (serviceMode() === "mock") {
-    const q = query.trim().toLowerCase();
-    return MOCK_JOBS.filter((job) => {
-      if (!q) return true;
-      return [job.jobNumber, job.companyName, job.address, job.description].join(" ").toLowerCase().includes(q);
+const INDEX_TTL_MS = 5 * 60 * 1000;
+const PAGE_SIZE = 5000;
+let jobIndex: { at: number; jobs: IndexedJob[] } | null = null;
+let indexBuild: Promise<IndexedJob[]> | null = null;
+
+/** Every row of a ServiceM8 list endpoint, following x-next-cursor pages. */
+async function fetchAll(endpoint: string): Promise<Record<string, unknown>[]> {
+  const rows: Record<string, unknown>[] = [];
+  let cursor = "-1";
+  for (let page = 0; page < 50; page++) {
+    const res = await sm8(`${endpoint}?cursor=${encodeURIComponent(cursor)}&limit=${PAGE_SIZE}`);
+    if (res.status === 429) throw Object.assign(new Error("ServiceM8 is busy (too many requests). Try again in a minute."), { status: 503 });
+    if (!res.ok) throw Object.assign(new Error(`ServiceM8 ${endpoint} failed (${res.status}).`), { status: 502 });
+    const batch = (await res.json()) as Record<string, unknown>[];
+    if (Array.isArray(batch)) rows.push(...batch);
+    const next = res.headers.get("x-next-cursor");
+    if (!next || !Array.isArray(batch) || batch.length === 0) break;
+    cursor = next;
+  }
+  return rows;
+}
+
+/** All jobs (every status, every age, inactive too) with client names. Two ServiceM8 calls, cached 5 minutes. */
+async function loadJobIndex(): Promise<IndexedJob[]> {
+  if (jobIndex && Date.now() - jobIndex.at < INDEX_TTL_MS) return jobIndex.jobs;
+  if (!indexBuild) {
+    indexBuild = (async () => {
+      const [jobRows, companyRows] = await Promise.all([
+        fetchAll("job.json"),
+        fetchAll("company.json").catch(() => [] as Record<string, unknown>[]),
+      ]);
+      const names = new Map<string, string>();
+      for (const c of companyRows) names.set(asText(c.uuid), asText(c.name));
+      const jobs = jobRows.map((row) => toIndexedJob(row, names.get(asText(row.company_uuid)) || ""));
+      jobIndex = { at: Date.now(), jobs };
+      return jobs;
+    })().finally(() => {
+      indexBuild = null;
     });
   }
-  const filter = encodeURIComponent("active eq 1 and status eq 'Work Order'");
-  const res = await sm8(`job.json?$filter=${filter}`);
-  if (!res.ok) throw new Error(`ServiceM8 jobs failed (${res.status}).`);
-  const rows = (await res.json()) as Record<string, unknown>[];
-  const jobs = await Promise.all(
-    (Array.isArray(rows) ? rows : []).map(async (row) => {
-      let companyName = "";
-      const companyUuid = asText(row.company_uuid);
-      if (companyUuid) {
-        try {
-          const companyRes = await sm8(`company/${companyUuid}.json`);
-          if (companyRes.ok) {
-            const company = (await companyRes.json()) as Record<string, unknown>;
-            companyName = asText(company.name);
-          }
-        } catch {
-          companyName = "";
-        }
-      }
-      return mapJob(row, companyName);
-    }),
-  );
-  const q = query.trim().toLowerCase();
-  const local = q
-    ? jobs.filter((job) => [job.jobNumber, job.companyName, job.address].join(" ").toLowerCase().includes(q))
-    : jobs;
-  if (q && local.length === 0) {
-    const one = await sm8(`job.json?$filter=${encodeURIComponent(`generated_job_id eq '${query.trim()}'`)}`);
-    if (one.ok) {
-      const extra = (await one.json()) as Record<string, unknown>[];
-      if (Array.isArray(extra)) return extra.map((row) => mapJob(row));
-    }
+  return indexBuild;
+}
+
+/** Exact job number / PO lookups straight against ServiceM8, used when the full index cannot be built. */
+async function exactLookup(query: string): Promise<IndexedJob[]> {
+  const value = stripJobPrefix(query).replace(/'/g, "");
+  if (!value) return [];
+  const found: IndexedJob[] = [];
+  for (const field of ["generated_job_id", "purchase_order_number"]) {
+    const res = await sm8(`job.json?$filter=${encodeURIComponent(`${field} eq '${value}'`)}`);
+    if (!res.ok) continue;
+    const rows = (await res.json()) as Record<string, unknown>[];
+    if (Array.isArray(rows)) found.push(...rows.map((row) => toIndexedJob(row)));
   }
-  return local;
+  return found;
+}
+
+export type JobSearch = { jobs: JobRecord[]; total: number; warning?: string };
+
+export async function searchAllJobs(query: string): Promise<JobSearch> {
+  if (serviceMode() === "mock") {
+    const index = MOCK_JOBS.map((job) => ({ purchaseOrder: "", active: true, date: "", ...job }) as IndexedJob);
+    return searchJobs(index, query);
+  }
+  try {
+    return searchJobs(await loadJobIndex(), query);
+  } catch (error) {
+    if (!query.trim()) throw error;
+    const exact = await exactLookup(query).catch(() => [] as IndexedJob[]);
+    if (exact.length) {
+      return {
+        ...searchJobs(exact, query),
+        warning: "Only exact job and work order numbers could be checked just now. Try again in a minute for a full search.",
+      };
+    }
+    throw error;
+  }
+}
+
+export async function listJobs(query: string): Promise<JobRecord[]> {
+  return (await searchAllJobs(query)).jobs;
+}
+
+/** Test hook: forget the cached index. */
+export function resetJobIndex(): void {
+  jobIndex = null;
+  indexBuild = null;
 }
 
 export async function getJob(uuid: string): Promise<JobRecord | null> {
