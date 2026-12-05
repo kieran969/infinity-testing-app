@@ -22,7 +22,12 @@ export const MAX_KM = 1;
 
 /** ServiceM8 timestamps are in the account timezone (Perth): "YYYY-MM-DD HH:MM:SS". */
 export function sm8Instant(ts: string): string {
-  return perthInstant(ts.slice(0, 10), ts.slice(11, 16));
+  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(ts || "") || ts.startsWith("0000")) return "";
+  try {
+    return perthInstant(ts.slice(0, 10), ts.slice(11, 16));
+  } catch {
+    return "";
+  }
 }
 
 export function kmBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
@@ -96,7 +101,8 @@ export async function sm8WeekEvents(monday: string, staffUuids: string[]): Promi
     const staffUuid = String(r.staff_uuid || "");
     if (!want.has(staffUuid)) continue;
     const kind = r.event_name === "CLOCK_ON" ? "clock-on" : r.event_name === "CLOCK_OFF" ? "clock-off" : null;
-    if (kind) out.push({ staffUuid, at: sm8Instant(String(r.timestamp)), kind });
+    const at = sm8Instant(String(r.timestamp || ""));
+    if (kind && at) out.push({ staffUuid, at, kind });
   }
   const recorded = acts.filter((r) => String(r.activity_was_recorded) === "1" && want.has(String(r.staff_uuid || "")));
   const jobUuids = [...new Set(recorded.map((r) => String(r.job_uuid || "")))].filter((u) => u && !jobCache.has(u)).slice(0, 60);
@@ -113,8 +119,10 @@ export async function sm8WeekEvents(monday: string, staffUuids: string[]): Promi
   for (const r of recorded) {
     const j = jobCache.get(String(r.job_uuid || "")) || { n: "" };
     const base = { staffUuid: String(r.staff_uuid), jobNumber: j.n || undefined, lat: j.lat, lng: j.lng };
-    if (r.start_date) out.push({ ...base, at: sm8Instant(String(r.start_date)), kind: "job-in" });
-    if (r.end_date) out.push({ ...base, at: sm8Instant(String(r.end_date)), kind: "job-out" });
+    const inAt = sm8Instant(String(r.start_date || ""));
+    const outAt = sm8Instant(String(r.end_date || ""));
+    if (inAt) out.push({ ...base, at: inAt, kind: "job-in" });
+    if (outAt) out.push({ ...base, at: outAt, kind: "job-out" });
   }
   return out;
 }

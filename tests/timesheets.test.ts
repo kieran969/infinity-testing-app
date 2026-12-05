@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { accountById, accountForPin, demoAccounts, hashPin, parseAccounts, timesheetStaff } from "@/lib/accounts";
 import { cookieName, sessionCookie, sessionFrom } from "@/lib/auth";
 import { renderTimesheetWeek } from "@/lib/pdf/timesheet";
-import { kmBetween, mockEvents, nearestCheck } from "@/lib/servicem8/crosscheck";
+import { kmBetween, mockEvents, nearestCheck, sm8Instant } from "@/lib/servicem8/crosscheck";
 import { blockLeave, leaveWrites } from "@/lib/servicem8/leave-block";
 import { smsStatus, toE164Au } from "@/lib/sms/ghl";
 import { weekCsv, weekGrid } from "@/lib/timesheets/calc";
@@ -306,6 +306,9 @@ describe("ServiceM8 cross-check (read-only, clock and job records)", () => {
     const sam = mockEvents("2026-11-30").filter((e) => e.staffUuid === "mock-staff-sam");
     expect(nearestCheck(perthInstant("2026-12-02", "16:30"), null, "out", sam)!.why).toMatch(/59 min earlier/);
     expect(nearestCheck(perthInstant("2026-12-05", "07:00"), null, "in", sam)).toBeNull();
+    expect(sm8Instant("0000-00-00 00:00:00")).toBe("");
+    expect(sm8Instant("")).toBe("");
+    expect(sm8Instant("2026-12-02 06:40:00")).toBe(perthInstant("2026-12-02", "06:40"));
     expect(kmBetween({ lat: -31.95, lng: 115.86 }, { lat: -32.0569, lng: 115.7439 })).toBeGreaterThan(10);
   });
 });

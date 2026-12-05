@@ -18,7 +18,7 @@ export async function GET(request: Request) {
     let crossCheckError = "";
     try {
       const byId = new Map(accounts().map((a) => [a.id, a.sm8Uuid || ""]));
-      const events = await sm8WeekEvents(monday, [...byId.values()]);
+      const events = entries.length ? await sm8WeekEvents(monday, [...byId.values()]) : [];
       for (const e of entries) {
         const mine = events.filter((ev) => ev.staffUuid && ev.staffUuid === byId.get(e.staffId));
         crossCheck[`${e.staffId}|${e.day}`] = { in: nearestCheck(e.startAt, e.startGps, "in", mine), out: nearestCheck(e.endAt, e.endGps, "out", mine) };
