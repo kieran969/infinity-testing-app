@@ -3,14 +3,14 @@ import { Providers } from "@/components/Providers";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Infinity Test",
-  description: "Solar and battery commissioning sheets for Infinity Electrical Solar.",
-  applicationName: "Infinity Test",
+  title: "Infinity App",
+  description: "Infinity Electrical & Solar field documents: Take 5s, solar test reports and commissioning sheets.",
+  applicationName: "Infinity App",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black",
-    title: "Infinity Test",
+    title: "Infinity App",
   },
   icons: {
     icon: [

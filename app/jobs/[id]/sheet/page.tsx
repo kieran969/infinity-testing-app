@@ -2,16 +2,18 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { AssistantChat } from "@/components/AssistantChat";
+import { setAssistantContext } from "@/lib/client/assistant-context";
 import { Header } from "@/components/Header";
 import { FieldControl, sectionFields } from "@/components/Fields";
 import { ScanBanner } from "@/components/ScanBanner";
 import { SignageBlock } from "@/components/SignageBlock";
 import { scanFields, startJobScan, useJobScan } from "@/lib/client/job-scan";
 import { enrichValues, mergeScanFields } from "@/lib/sheets/merge";
-import { draftKey, enqueueUpload, kvGet, kvSet } from "@/lib/client/db";
+import { enqueueUpload, kvGet, kvSet } from "@/lib/client/db";
+import { draftKeyFor, pendingKeyFor } from "@/lib/forms/runtime";
+import { applyFormDemoFill } from "@/lib/forms/demo";
 import { applyDemoFill } from "@/lib/demo-fill";
-import { flattenFields, sectionsFor, signageFor, stringCountFrom } from "@/lib/sheets/load";
+import { flattenFields, getForm, isFormTemplate, sectionsFor, signageFor, stringCountFrom } from "@/lib/sheets/load";
 import { blockingIssues, issuesById, issuesForDraft, requiredProgress } from "@/lib/sheets/validate";
 import type { FieldValue, SheetDraft } from "@/lib/sheets/types";
 
@@ -50,7 +52,8 @@ export default function SheetPage() {
   draftRef.current = draft;
 
   useEffect(() => {
-    kvGet<SheetDraft>(draftKey(params.id)).then((saved) => {
+    const t = new URLSearchParams(window.location.search).get("t") || undefined;
+    kvGet<SheetDraft>(draftKeyFor(params.id, t)).then((saved) => {
       if (!saved) {
         router.replace(`/jobs/${params.id}`);
         return;
@@ -91,7 +94,7 @@ export default function SheetPage() {
   useEffect(() => {
     if (!draft) return;
     const handle = setTimeout(() => {
-      kvSet(draftKey(draft.jobId), { ...draft, updatedAt: new Date().toISOString() });
+      kvSet(draftKeyFor(draft.jobId, draft.templateId), { ...draft, updatedAt: new Date().toISOString() });
     }, 400);
     return () => clearTimeout(handle);
   }, [draft]);
@@ -132,15 +135,16 @@ export default function SheetPage() {
   }, [step, vision]);
 
   const sections = draft ? sectionsFor(draft.templateId) : [];
+  const withSignage = draft ? signageFor(draft.templateId).length > 0 : false;
   const steps = useMemo(() => {
     const list: { id: string; title: string; kind: "section" | "signage" }[] = [];
     for (const section of sections) {
-      if (section.id === "completion") list.push({ id: "signage", title: "Mandatory signage & labels", kind: "signage" });
+      if (section.id === "completion" && withSignage) list.push({ id: "signage", title: "Mandatory signage & labels", kind: "signage" });
       list.push({ id: section.id, title: section.title, kind: "section" });
     }
-    if (!list.some((s) => s.kind === "signage")) list.push({ id: "signage", title: "Mandatory signage & labels", kind: "signage" });
+    if (withSignage && !list.some((s) => s.kind === "signage")) list.push({ id: "signage", title: "Mandatory signage & labels", kind: "signage" });
     return list;
-  }, [sections]);
+  }, [sections, withSignage]);
 
   useEffect(() => {
     const id = pendingFocus.current;
@@ -155,6 +159,26 @@ export default function SheetPage() {
     });
     return () => cancelAnimationFrame(frame);
   }, [step, showErrors, draft]);
+
+  const handlers = useRef<{ focus: (id: string) => void; review: (summary: string) => void }>({ focus: () => undefined, review: () => undefined });
+  const stepNow = steps[Math.min(step, Math.max(0, steps.length - 1))];
+  useEffect(() => {
+    if (!draft) return;
+    setAssistantContext({
+      jobId: draft.jobId,
+      job: {
+        jobNumber: draft.values.jobNumber?.value,
+        address: draft.values.siteAddress?.value,
+        clientName: draft.values.clientName?.value || draft.values.customerName?.value,
+      },
+      templateId: draft.templateId,
+      sectionId: stepNow?.kind === "section" ? stepNow.id : undefined,
+      sectionTitle: stepNow?.title,
+      values: draft.values,
+      onFocus: (id) => handlers.current.focus(id),
+      onReview: (summary) => handlers.current.review(summary),
+    });
+  }, [draft, stepNow]);
 
   if (!draft) {
     return (
@@ -210,16 +234,43 @@ export default function SheetPage() {
         }),
       );
     }
+    if (sheet.values.techName?.value) {
+      localStorage.setItem("ies-tech", JSON.stringify({ name: sheet.values.techName.value, licence: sheet.values.techLicence?.value || "" }));
+    }
+    const form = getForm(sheet.templateId);
+    const scanned = Object.values(sheet.values)
+      .map((value) => value.source)
+      .filter((src) => src?.kind === "photo" && src.attachmentId)
+      .map((src) => ({ label: src!.plateSlot ? `${src!.plateSlot[0].toUpperCase()}${src!.plateSlot.slice(1)} data plate` : "Data plate", caption: src!.label, attachmentId: src!.attachmentId }))
+      .filter((photo, i, list) => list.findIndex((o) => o.attachmentId === photo.attachmentId) === i);
+    type PlatePhoto = { label: string; caption?: string; dataUrl?: string; attachmentId?: string };
+    const platePhotos: PlatePhoto[] | undefined =
+      form?.pdf === "report"
+        ? (((draftPlates) => (draftPlates.length ? draftPlates : scanned))([...Object.entries(sheet.plates || {}).flatMap(([slot, state]) =>
+            (state.photos || [])
+              .filter((photo) => photo.dataUrl?.startsWith("data:image/") || photo.attachmentId)
+              .slice(0, 2)
+              .map((photo) => ({
+                label: `${slot[0].toUpperCase()}${slot.slice(1)} data plate`,
+                caption: photo.name,
+                ...(photo.dataUrl?.startsWith("data:image/") ? { dataUrl: photo.dataUrl } : { attachmentId: photo.attachmentId }),
+              })),
+          ), ]) as PlatePhoto[]).filter((photo, i, list) => !photo.attachmentId || list.findIndex((o) => o.attachmentId === photo.attachmentId) === i).slice(0, 6)
+        : undefined;
     const body = {
       templateId: sheet.templateId,
       values: sheet.values,
       signage: sheet.signage,
       aiReview: sheet.aiReview,
       includeAiReview: sheet.includeAiReview,
+      ...(platePhotos ? { platePhotos } : {}),
     };
+    const pendingKey = pendingKeyFor(sheet.jobId, sheet.templateId);
+    const doneUrl = (queued: boolean) =>
+      `/jobs/${sheet.jobId}/done?${queued ? "queued=1&" : ""}${isFormTemplate(sheet.templateId) ? `t=${sheet.templateId}` : ""}`.replace(/[?&]$/, "");
     setBusy(true);
     setError("");
-    await kvSet(`pending:${sheet.jobId}`, body);
+    await kvSet(pendingKey, body);
     if (!navigator.onLine) {
       await enqueueUpload({
         id: `${Date.now()}`,
@@ -228,7 +279,7 @@ export default function SheetPage() {
         body,
         createdAt: new Date().toISOString(),
       });
-      router.push(`/jobs/${sheet.jobId}/done?queued=1`);
+      router.push(doneUrl(true));
       return;
     }
     try {
@@ -245,8 +296,8 @@ export default function SheetPage() {
       }
       if (!res.ok) throw new Error(data.error || "Upload failed");
       await kvSet("last-result", { ...data, jobId: sheet.jobId });
-      await kvSet(`pending:${sheet.jobId}`, null);
-      router.push(`/jobs/${sheet.jobId}/done`);
+      await kvSet(pendingKey, null);
+      router.push(doneUrl(false));
     } catch (err) {
       await enqueueUpload({
         id: `${Date.now()}`,
@@ -257,7 +308,7 @@ export default function SheetPage() {
       });
       setError(err instanceof Error ? err.message : "Upload failed. It is queued on this phone.");
       setBusy(false);
-      router.push(`/jobs/${sheet.jobId}/done?queued=1`);
+      router.push(doneUrl(true));
     }
   }
 
@@ -278,6 +329,15 @@ export default function SheetPage() {
     pendingFocus.current = null;
   }
 
+  handlers.current = {
+    focus: (id) => {
+      const flat = flattenFields(draft.templateId, draft.values).find((item) => item.id === id);
+      jumpToIssue(id, flat?.section.id || current.id);
+      setShowErrors(true);
+    },
+    review: (summary) => setDraft((d) => (d ? { ...d, aiReview: summary } : d)),
+  };
+
   function sectionErrorCount(sectionId: string, kind: "section" | "signage") {
     return visibleIssues.filter((issue) => issue.sectionId === sectionId || (kind === "signage" && issue.sectionId === "signage" && sectionId === "signage")).length;
   }
@@ -286,6 +346,10 @@ export default function SheetPage() {
     <>
       <Header back={`/jobs/${params.id}`} title={`STEP ${step + 1} OF ${steps.length}`} />
       <main className={`px-4 py-4 max-w-lg mx-auto ${visibleIssues.length ? "pb-72" : "pb-36"}`}>
+        <p className="text-sm font-bold" data-testid="form-name">
+          {getForm(draft.templateId)?.groupName || "Sheet"}
+          {getForm(draft.templateId)?.variant ? ` · ${getForm(draft.templateId)?.variant}` : ""}
+        </p>
         <p className="text-xs font-bold text-muted">Draft saved on this phone</p>
         <p className="mt-1 text-sm font-bold" data-testid="required-progress">
           {progress.done}/{progress.total} required done
@@ -423,6 +487,16 @@ export default function SheetPage() {
             </span>
           </label>
         )}
+        {mode === "mock" && isFormTemplate(draft.templateId) && !sections.some((s) => s.id === "completion") && step === steps.length - 1 && (
+          <button
+            type="button"
+            className="mt-4 tap w-full border-2 border-ink font-bold"
+            data-testid="demo-fill"
+            onClick={() => setDraft(applyFormDemoFill(draft, draft.values.signature?.value?.startsWith("data:") ? draft.values.signature.value : scribble()))}
+          >
+            Mock only: fill a sample Take 5
+          </button>
+        )}
         {mode === "mock" && current.id === "completion" && (
           <button
             type="button"
@@ -434,23 +508,6 @@ export default function SheetPage() {
           </button>
         )}
       </main>
-      <AssistantChat
-        templateId={draft.templateId}
-        sectionId={current.kind === "section" ? current.id : undefined}
-        sectionTitle={current.title}
-        values={draft.values}
-        job={{
-          jobNumber: draft.values.jobNumber?.value,
-          address: draft.values.siteAddress?.value,
-          clientName: draft.values.clientName?.value,
-        }}
-        onFocus={(id) => {
-          const flat = flattenFields(draft.templateId, draft.values).find((item) => item.id === id);
-          jumpToIssue(id, flat?.section.id || current.id);
-          setShowErrors(true);
-        }}
-        onReview={(summary) => setDraft({ ...draft, aiReview: summary })}
-      />
       <div className="fixed bottom-0 inset-x-0 bg-ink p-3 flex gap-2 safe-bottom">
         <button type="button" className="tap px-4 bg-white text-ink font-bold" disabled={step === 0} onClick={() => setStep((s) => Math.max(0, s - 1))}>
           Back

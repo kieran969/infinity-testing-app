@@ -30,6 +30,10 @@ export function applyDemoFill(draft: SheetDraft, signature: string): SheetDraft 
       continue;
     }
     if (field.id === "overallResult" || field.id === "defects") continue;
+    if (field.id === "recommendations") {
+      values[flat.id] = { value: "None. Keep panels clear of shade and have the system serviced every 12 months.", confirmed: true };
+      continue;
+    }
     if (field.type === "passfail") {
       values[flat.id] = {
         ...current,

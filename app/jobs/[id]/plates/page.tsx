@@ -4,7 +4,9 @@ import { Suspense, useEffect, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Header } from "@/components/Header";
 import { ScanBanner } from "@/components/ScanBanner";
-import { draftKey, kvSet } from "@/lib/client/db";
+import { kvSet } from "@/lib/client/db";
+import { draftKeyFor } from "@/lib/forms/runtime";
+import { isFormTemplate } from "@/lib/sheets/load";
 import { getJobScan, newestPhotos, platePhotos, scanFields, startJobScan, useJobScan } from "@/lib/client/job-scan";
 import { enrichValues, mergeScanFields } from "@/lib/sheets/merge";
 import { fileToDataUrl, urlToDataUrl } from "@/lib/client/photos";
@@ -120,8 +122,8 @@ function PlatesInner() {
         signage,
         updatedAt: new Date().toISOString(),
       };
-      await kvSet(draftKey(params.id), draft);
-      router.push(`/jobs/${params.id}/sheet`);
+      await kvSet(draftKeyFor(params.id, templateId), draft);
+      router.push(isFormTemplate(templateId) ? `/jobs/${params.id}/sheet?t=${templateId}` : `/jobs/${params.id}/sheet`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start the sheet.");
       setBusy(false);

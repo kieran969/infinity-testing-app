@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { GUIDANCE_DISCLAIMER } from "@/config/theme";
 import { fileToDataUrl } from "@/lib/client/photos";
-import { repeatFieldId } from "@/lib/sheets/load";
+import { fieldVisible, repeatFieldId } from "@/lib/sheets/load";
 import { dynamicLimits, limitText } from "@/lib/sheets/derive";
 import { fieldWarning, rangeWarning } from "@/lib/sheets/validate";
 import type { FieldDef, FieldValue, Guidance, SectionDef } from "@/lib/sheets/types";
@@ -142,7 +142,7 @@ export function FieldControl({
       data-testid={`field-${id}`}
       aria-invalid={shown ? true : undefined}
       aria-describedby={shown ? errorId : undefined}
-      className={`p-3 border-2 ${shown ? "border-alert bg-red-50" : "border-line bg-surface"}`}
+      className={`p-3 border-2 ${shown ? "border-alert bg-red-50" : "border-line bg-surface"} ${field.group && !id.endsWith(".present") ? "ml-4 border-l-4 border-l-sun" : ""}`}
     >
       <div className="flex items-start justify-between gap-3">
         <label className="font-bold leading-tight" htmlFor={inputId}>
@@ -179,6 +179,67 @@ export function FieldControl({
               </button>
             ))}
         </div>
+      )}
+
+      {field.type === "choice" && (
+        <div className={`grid gap-2 mt-3 ${(field.options || []).length === 3 ? "grid-cols-3" : "grid-cols-2"}`} role="group" aria-label={field.label}>
+          {(field.options || []).map((opt) => {
+            const on = value.value === opt;
+            const hazardRow = id.endsWith(".present");
+            const bad = hazardRow ? opt === "Yes" : field.badValues?.includes(opt) || opt === "High" || opt === "Extreme";
+            const tone = on ? (bad ? "bg-danger text-white" : opt === "Medium" ? "bg-sun text-ink" : opt === "N/A" ? "bg-ink text-white" : "bg-ok text-white") : "bg-white";
+            return (
+              <button key={opt} type="button" data-testid={`choice-${id}-${opt}`} aria-pressed={on} className={`tap font-bold border-2 border-ink ${tone}`} onClick={() => set({ value: on ? "" : opt })}>
+                {opt}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {field.type === "multi" && (
+        <div className="mt-3 space-y-2" role="group" aria-label={field.label}>
+          {(field.options || []).map((opt) => {
+            const picked = (value.value || "").split("; ").filter(Boolean);
+            const on = picked.includes(opt);
+            return (
+              <label key={opt} className="flex items-start gap-3 bg-white border-2 border-line p-2">
+                <input
+                  type="checkbox"
+                  className="mt-1 h-6 w-6 shrink-0"
+                  checked={on}
+                  onChange={() => {
+                    const next = on ? picked.filter((p) => p !== opt) : [...picked, opt];
+                    const ordered = (field.options || []).filter((o) => next.includes(o));
+                    set({ value: ordered.join("; ") });
+                  }}
+                />
+                <span>{opt}</span>
+              </label>
+            );
+          })}
+          {field.allowOther && (
+            <input
+              className="w-full border-2 border-ink px-3 py-3 bg-white"
+              placeholder="Other control"
+              value={value.note || ""}
+              onChange={(e) => set({ note: e.target.value })}
+            />
+          )}
+        </div>
+      )}
+
+      {field.type === "time" && (
+        <input id={inputId} type="time" className="mt-3 w-full text-lg border-2 border-ink px-3 py-3 bg-white" value={value.value} onChange={(e) => set({ value: e.target.value })} />
+      )}
+
+      {field.type === "choice" && (field.badValues?.includes(value.value) || field.id === "proceed" && value.value === "No") && (
+        <input
+          className="mt-2 w-full border-2 border-alert px-3 py-3"
+          placeholder="Note required: what will you do?"
+          value={value.note || ""}
+          onChange={(e) => onChange({ ...value, note: e.target.value, confirmed: true })}
+        />
       )}
 
       {field.type === "number" && value.value !== "na" && (
@@ -273,8 +334,8 @@ export function FieldControl({
       <SourceFlag value={value} jobId={jobId} onConfirm={() => onChange({ ...value, confirmed: true })} />
       <GuidancePanel guidance={field.guidance} forceOpen={!!shown} />
       {field.photoEvidence && (
-        <label className="mt-3 tap inline-flex items-center px-3 bg-ink text-sun font-bold cursor-pointer">
-          Photo of this check
+        <label className="mt-3 tap inline-flex items-center px-3 bg-ink text-sun font-bold cursor-pointer" data-testid={`photo-${id}`}>
+          {field.photoPrompt ? (value.photoDataUrl ? "Replace photo" : "Take photo") : field.type === "text" && !field.guidance ? "Add photo" : "Photo of this check"}
           <input
             type="file"
             accept="image/*"
@@ -371,11 +432,16 @@ export function SignaturePad({ value, onChange }: { value: string; onChange: (da
 }
 
 export function sectionFields(section: SectionDef, values: Record<string, FieldValue>, count: number) {
-  if (!section.repeat) return section.fields.map((field) => ({ id: field.id, field, repeatIndex: undefined as number | undefined }));
+  if (!section.repeat)
+    return section.fields
+      .filter((field) => fieldVisible(field, values))
+      .map((field) => ({ id: field.id, field, repeatIndex: undefined as number | undefined }));
   const n = Math.max(section.repeat.min, Math.min(section.repeat.max, count || 1));
   const rows = [];
   for (let i = 1; i <= n; i++) {
-    for (const field of section.fields) rows.push({ id: repeatFieldId(i, field.id), field, repeatIndex: i });
+    for (const field of section.fields) {
+      if (fieldVisible(field, values, `s${i}.`)) rows.push({ id: repeatFieldId(i, field.id), field, repeatIndex: i });
+    }
   }
   return rows;
 }

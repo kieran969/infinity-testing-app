@@ -1,6 +1,6 @@
 import { GUIDANCE_DISCLAIMER } from "@/config/theme";
 import { readEnv } from "@/lib/env";
-import { flattenFields, sectionsFor } from "@/lib/sheets/load";
+import { flattenFields, getForm, getTemplate, sectionsFor, signageReference, signsFor, type SignageFlags } from "@/lib/sheets/load";
 import { dynamicLimits, limitText } from "@/lib/sheets/derive";
 import { fieldWarning, issuesForDraft } from "@/lib/sheets/validate";
 import type { FieldValue } from "@/lib/sheets/types";
@@ -16,10 +16,10 @@ export type AssistantTurn = { role: "user" | "assistant"; content: string };
 
 export type AssistantRequest = {
   intent: "check" | "how" | "chat";
-  templateId: string;
+  templateId?: string;
   sectionId?: string;
   values: Record<string, FieldValue>;
-  job?: { jobNumber?: string; address?: string; clientName?: string };
+  job?: { jobNumber?: string; address?: string; clientName?: string; description?: string };
   messages?: AssistantTurn[];
 };
 
@@ -86,6 +86,48 @@ export function guidanceText(templateId: string, sectionId?: string): string {
     .join("\n\n");
 }
 
+/** Job equipment that changes the signage list. Unknown stays undefined. */
+export function equipmentFlags(templateId: string | undefined, values: Record<string, FieldValue>, description = ""): SignageFlags {
+  const template = templateId ? getTemplate(templateId) : undefined;
+  const text = description.toLowerCase();
+  const flags: SignageFlags = {};
+  if (template && template.kind !== "form") {
+    flags.pv = template.features.includes("pv");
+    flags.battery = template.features.includes("battery");
+  } else if (template?.features.length) {
+    flags.pv = template.features.includes("pv");
+    flags.battery = template.features.includes("battery");
+  } else {
+    if (/\bbattery|\bkwh\b|powerwall|bess/.test(text)) flags.battery = true;
+    if (/\bsolar|\bpv\b|panels?\b|kw\b/.test(text)) flags.pv = true;
+  }
+  const phases = values.inverterPhases?.value || "";
+  if (phases === "3" || /three[- ]phase|3[- ]phase/.test(text)) flags.threePhase = true;
+  else if (phases === "1" || /single[- ]phase/.test(text)) flags.threePhase = false;
+  const backup = (values.backupCircuits?.value || "").trim();
+  if (backup && backup !== "na") flags.backup = true;
+  if (/rooftop (dc )?isolator/.test(text)) flags.rooftopIsolator = !/no rooftop/.test(text);
+  return flags;
+}
+
+/** The curated signage list as prompt text, grouped by location, filtered to the job's equipment. */
+export function signageText(flags: SignageFlags): string {
+  const ref = signageReference();
+  const signs = signsFor(flags);
+  const out: string[] = [];
+  for (const [loc, label] of Object.entries(ref.locations)) {
+    const rows = signs.filter((sign) => sign.location === loc);
+    if (!rows.length) continue;
+    out.push(`## ${label}`);
+    for (const sign of rows) {
+      const cond = sign.when?.length ? ` [only if: ${sign.when.join(", ")}]` : "";
+      const unsure = sign.confidence === "check" ? ` (CONFIRM WORDING${sign.note ? `: ${sign.note}` : ""})` : "";
+      out.push(`- "${sign.wording}" — ${sign.where} — ${sign.clause}${cond}${unsure}`);
+    }
+  }
+  return out.join("\n");
+}
+
 export function parseAssistant(raw: string, allowed: Set<string>): { reply: string; flags: AssistantFlag[] } {
   let parsed: { reply?: unknown; flags?: unknown };
   try {
@@ -122,12 +164,18 @@ export async function runAssistant(input: AssistantRequest, fetchImpl: typeof fe
     (error as Error & { status: number }).status = 503;
     throw error;
   }
-  const readings = readingLines(input.templateId, input.values);
-  const allowed = new Set(flattenFields(input.templateId, input.values).map((flat) => flat.id));
-  const rules = issuesForDraft({ templateId: input.templateId, values: input.values, signage: {} }, "none")
-    .filter((issue) => issue.kind === "warning")
-    .map((issue) => `${issue.label}: ${issue.message}`);
-  const guidance = guidanceText(input.templateId, input.sectionId);
+  const templateId = input.templateId || "";
+  const readings = templateId ? readingLines(templateId, input.values) : [];
+  const allowed = new Set(templateId ? flattenFields(templateId, input.values).map((flat) => flat.id) : []);
+  const rules = templateId
+    ? issuesForDraft({ templateId, values: input.values, signage: {} }, "none")
+        .filter((issue) => issue.kind === "warning")
+        .map((issue) => `${issue.label}: ${issue.message}`)
+    : [];
+  const guidance = templateId ? guidanceText(templateId, input.sectionId) : "";
+  const form = templateId ? getForm(templateId) : undefined;
+  const flags = equipmentFlags(templateId, input.values, input.job?.description || "");
+  const ref = signageReference();
   const system = [
     "You help a licensed electrician commissioning solar and batteries in Western Australia.",
     "Standards in view: AS/NZS 3000, AS/NZS 3008, AS/NZS 5033, AS/NZS 4777.1, AS/NZS 4777.2, AS/NZS 5139, AS/NZS 3017, and WA network practice.",
@@ -137,6 +185,12 @@ export async function runAssistant(input: AssistantRequest, fetchImpl: typeof fe
     "Return JSON only: {\"reply\":\"plain English\",\"flags\":[{\"id\":\"field id\",\"label\":\"name\",\"reason\":\"why it looks wrong\",\"recheck\":\"what to do again\"}]}",
     "flags only for readings that are unacceptable or suspicious. Use only ids from the readings list. If nothing is wrong, flags is empty.",
     "For how-to answers, follow the app guidance below, include the safety line, and say this is guidance.",
+    form ? `Current form: ${form.groupName}${form.variant ? ` (${form.variant})` : ""}. ${form.assistantContext}` : "No form is open. Answer about the job or the rules.",
+    `Job equipment (from the form and job notes; unknown if missing): ${JSON.stringify(flags)}.`,
+    "SIGNAGE: when asked about stickers, labels or signs, answer ONLY from the SIGNAGE REFERENCE below. Give a short checklist grouped by location (main switchboard, meter box, distribution board, inverter, DC isolators, AC isolator, battery, cable runs, shutdown procedure, emergency contact). Quote the exact wording in capitals and cite the standard/clause in brackets. Leave out signs whose conditions do not apply to this job's equipment; if equipment is unknown (for example rooftop isolator, backup circuits), say 'if fitted'. Where an item is marked CONFIRM WORDING, add '(confirm wording)'. End with one line: " + ref.verifyNote,
+    "SIGNAGE REFERENCE (" + ref.version + "; " + ref.sources.join("; ") + "):",
+    signageText(flags),
+    "In chat answers, keep it short and practical for an installer on a phone. Put the answer in reply; flags only for recorded readings.",
   ].join("\n");
   const payload = {
     intent: input.intent,

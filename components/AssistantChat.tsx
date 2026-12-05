@@ -5,7 +5,7 @@ import type { AssistantFlag, AssistantTurn } from "@/lib/assistant";
 import type { FieldValue } from "@/lib/sheets/types";
 
 type Props = {
-  templateId: string;
+  templateId?: string;
   sectionId?: string;
   sectionTitle?: string;
   values: Record<string, FieldValue>;
@@ -80,16 +80,29 @@ export function AssistantChat(props: Props) {
             </button>
           </div>
           <div className="flex gap-2 overflow-x-auto px-3 py-3">
-            <button type="button" className="tap shrink-0 bg-sun px-3 font-bold text-ink" disabled={busy} onClick={() => ask("check")}>
-              Check my results
-            </button>
+            {props.templateId && (
+              <button type="button" className="tap shrink-0 bg-sun px-3 font-bold text-ink" disabled={busy} onClick={() => ask("check")}>
+                Check my answers
+              </button>
+            )}
+            {props.templateId && (
+              <button
+                type="button"
+                className="tap shrink-0 border-2 border-ink px-3 font-bold"
+                disabled={busy}
+                onClick={() => ask("how", `How do I do this step? ${props.sectionTitle || ""}`)}
+              >
+                How do I do this?
+              </button>
+            )}
             <button
               type="button"
               className="tap shrink-0 border-2 border-ink px-3 font-bold"
+              data-testid="ai-stickers"
               disabled={busy}
-              onClick={() => ask("how", `How do I do this test? ${props.sectionTitle || ""}`)}
+              onClick={() => ask("chat", "What stickers go where on this job?")}
             >
-              How do I do this test?
+              What stickers go where?
             </button>
           </div>
           <div className="flex-1 space-y-3 overflow-y-auto px-4 pb-4">
@@ -126,7 +139,7 @@ export function AssistantChat(props: Props) {
               ask("chat", text);
             }}
           >
-            <input className="tap flex-1 border-2 border-ink px-3" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Ask about this test" />
+            <input className="tap flex-1 border-2 border-ink px-3" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={props.job?.jobNumber ? `Ask about job ${props.job.jobNumber}` : "Ask anything about the job or the rules"} />
             <button className="tap bg-ink px-4 font-bold text-sun" type="submit" disabled={busy}>
               Send
             </button>

@@ -5,9 +5,11 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Header } from "@/components/Header";
 import { kvGet, kvSet } from "@/lib/client/db";
+import { pendingKeyFor } from "@/lib/forms/runtime";
 
 type Result = {
   filename?: string;
+  formName?: string;
   attachmentUuid?: string;
   noteUuid?: string;
   pdfBase64?: string;
@@ -27,6 +29,7 @@ function DoneInner() {
   const params = useParams<{ id: string }>();
   const search = useSearchParams();
   const queued = search.get("queued") === "1";
+  const pendingKey = pendingKeyFor(params.id, search.get("t") || undefined);
   const [result, setResult] = useState<Result | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState("");
@@ -40,7 +43,7 @@ function DoneInner() {
   async function retry() {
     setRetrying(true);
     setError("");
-    const body = await kvGet(`pending:${params.id}`);
+    const body = await kvGet(pendingKey);
     if (!body) {
       setError("Nothing is waiting to upload.");
       setRetrying(false);
@@ -55,7 +58,7 @@ function DoneInner() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Upload failed");
       await kvSet("last-result", data);
-      await kvSet(`pending:${params.id}`, null);
+      await kvSet(pendingKey, null);
       setResult(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed");
@@ -77,7 +80,7 @@ function DoneInner() {
         ) : (
           <>
             <h1 className="text-3xl font-bold mt-4">On the job</h1>
-            <p className="mt-3">The certificate was generated and uploaded, and the summary note was posted, in the same save.</p>
+            <p className="mt-3">The {result?.formName || "certificate"} PDF was generated and uploaded, and the diary note was posted, in the same save.</p>
             {result?.filename && (
               <p className="mt-4 font-bold" data-testid="saved-filename">
                 {result.filename}
@@ -97,6 +100,9 @@ function DoneInner() {
           </button>
         )}
         {error && <p className="mt-3 font-bold text-danger">{error}</p>}
+        <Link href={`/jobs/${params.id}`} className="tap mt-6 flex items-center justify-center border-2 border-ink font-bold" data-testid="another-form">
+          Another form for this job
+        </Link>
         <Link href="/jobs" className="inline-block mt-8 font-bold underline">
           Back to jobs
         </Link>

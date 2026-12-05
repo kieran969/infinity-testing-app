@@ -58,6 +58,16 @@ export const MOCK_JOBS: JobRecord[] = [
     companyName: "Sample: Jarrah Street House",
     companyUuid: "co-jarrah",
   },
+  {
+    uuid: "job-10511",
+    jobNumber: "10511",
+    status: "Work Order",
+    address: "21 Banksia Road, Spearwood WA 6163",
+    description: "Programmed maintenance. Loc8 JOB-0870001. WO 11290001 1. Tenant reports RCD tripping on the power circuit. Find and repair fault.",
+    companyName: "Sample: Programmed Facility Management",
+    companyUuid: "co-pfm",
+    purchaseOrder: "JOB-0870001",
+  },
 ];
 
 export const MOCK_NOTES: Record<string, NoteRecord[]> = {

@@ -52,8 +52,8 @@ export default function LoginPage() {
       <div className="max-w-sm mx-auto">
         <img src="/brand/logo.png" alt="" className="h-20 w-20" />
         <p className="text-sun tracking-[0.2em] text-xs font-bold mt-4">INFINITY</p>
-        <h1 className="text-3xl font-bold leading-tight mt-1">Electrical Solar</h1>
-        <p className="text-white/80 mt-2">Test and commissioning sheets. Sign in with the shared PIN.</p>
+        <h1 className="text-3xl font-bold leading-tight mt-1">Infinity App</h1>
+        <p className="text-white/80 mt-2">Take 5s, test reports and commissioning sheets. Sign in with the shared PIN.</p>
         <div className="mt-8 flex gap-3" data-testid="pin-dots" aria-label="PIN">
           {Array.from({ length: 4 }).map((_, i) => (
             <span key={i} className={`h-4 w-4 rounded-full ${pin.length > i ? "bg-sun" : "bg-white/30"}`} />

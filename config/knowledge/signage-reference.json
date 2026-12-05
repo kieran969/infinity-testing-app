@@ -1,0 +1,338 @@
+{
+  "version": "2026-12-05",
+  "intro": "Photograph each area. The check compares the photos with this list. Tick-by-tick sticker photos are not required. Open the list to see the wording, where it goes, and the clause.",
+  "verifyNote": "Verify against the current standard, the SAA install guidelines and Western Power / Synergy requirements before relying on this list.",
+  "sources": [
+    "AS/NZS 5033:2021 Installation and safety requirements for PV arrays (Section 6 marking and documentation)",
+    "AS/NZS 4777.1:2024 Grid connection of energy systems via inverters, installation requirements (signage and labelling)",
+    "AS/NZS 5139:2019 Electrical installations, safety of battery systems for use with power conversion equipment (Section 6 / 7 signage)",
+    "AS/NZS 3000:2018 Wiring Rules (2.3 control, 2.10 switchboards, circuit identification)",
+    "SAA (formerly CEC) grid-connected PV and battery install guidelines",
+    "WA Electrical Requirements (WAER) and Western Power embedded generation connection requirements"
+  ],
+  "locations": {
+    "main-switchboard": "Main switchboard",
+    "meter-box": "Meter box / metering position",
+    "distribution-board": "Distribution boards and backup board",
+    "inverter": "Inverter",
+    "dc-isolators": "PV DC isolators (inverter and rooftop)",
+    "ac-isolators": "Inverter AC isolator",
+    "battery": "Battery system",
+    "cable-runs": "DC conduits and cable runs",
+    "shutdown-procedure": "Shutdown procedure",
+    "emergency-contact": "Emergency and contact information"
+  },
+  "signs": [
+    {
+      "id": "multi-msb",
+      "name": "Multiple / alternative supply warning",
+      "photoArea": "switchboard",
+      "location": "main-switchboard",
+      "wording": "WARNING: MULTIPLE SUPPLIES — ISOLATE ALL SUPPLIES BEFORE WORKING ON THIS SWITCHBOARD",
+      "where": "Main switchboard.",
+      "clause": "AS/NZS 4777.1:2024 · AS/NZS 3000",
+      "tone": "danger",
+      "confidence": "check",
+      "note": "Older installs used 'DUAL SUPPLY — ISOLATE BOTH NORMAL AND SOLAR SUPPLIES'. Confirm the 2024 wording."
+    },
+    {
+      "id": "multi-meter",
+      "name": "Multiple supply warning at the meter",
+      "photoArea": "switchboard",
+      "location": "meter-box",
+      "wording": "WARNING: MULTIPLE SUPPLIES — ALTERNATIVE SUPPLY",
+      "where": "Meter box or metering position, where Western Power and AS/NZS 4777.1 require it.",
+      "clause": "AS/NZS 4777.1 · Western Power",
+      "tone": "danger",
+      "confidence": "check",
+      "note": "Western Power meter-position label wording not confirmed from the current WA requirements."
+    },
+    {
+      "id": "multi-db",
+      "name": "Multiple supply warning at distribution boards",
+      "photoArea": "switchboard",
+      "location": "distribution-board",
+      "wording": "WARNING: MULTIPLE SUPPLIES — ISOLATE ALL SUPPLIES BEFORE WORKING ON THIS SWITCHBOARD",
+      "where": "Each distribution board the inverter or battery connects through, between the inverter and the main switchboard.",
+      "clause": "AS/NZS 4777.1:2024",
+      "tone": "danger",
+      "confidence": "check"
+    },
+    {
+      "id": "ms-normal",
+      "name": "Main switch — normal supply",
+      "photoArea": "switchboard",
+      "location": "main-switchboard",
+      "wording": "MAIN SWITCH (NORMAL SUPPLY)",
+      "where": "On the main switch for the grid supply.",
+      "clause": "AS/NZS 3000 · AS/NZS 4777.1",
+      "confidence": "high",
+      "tone": "danger"
+    },
+    {
+      "id": "ms-inverter",
+      "name": "Main switch — inverter supply",
+      "photoArea": "switchboard",
+      "location": "main-switchboard",
+      "wording": "MAIN SWITCH (INVERTER SUPPLY)",
+      "where": "On the main switch for the inverter supply.",
+      "clause": "AS/NZS 4777.1",
+      "confidence": "high",
+      "tone": "danger"
+    },
+    {
+      "id": "ms-battery",
+      "name": "Main switch — battery / alternative supply",
+      "photoArea": "switchboard",
+      "location": "main-switchboard",
+      "wording": "MAIN SWITCH (BATTERY SUPPLY)",
+      "where": "On the battery or alternative-supply main switch, where that supply has its own main switch.",
+      "clause": "AS/NZS 4777.1 · AS/NZS 5139",
+      "when": [
+        "battery"
+      ],
+      "confidence": "check",
+      "note": "Only where the battery has a separate main switch (AC-coupled battery inverter).",
+      "tone": "danger"
+    },
+    {
+      "id": "battery-at-msb",
+      "name": "Battery installed sign at the main switchboard",
+      "photoArea": "switchboard",
+      "location": "main-switchboard",
+      "wording": "BATTERY SYSTEM INSTALLED — LOCATED AT ____",
+      "where": "At the main switchboard, saying a battery is installed and where it is.",
+      "clause": "AS/NZS 5139:2019",
+      "when": [
+        "battery"
+      ],
+      "confidence": "check",
+      "note": "Exact wording varies by supplier kit; requirement to show battery presence and location is the intent."
+    },
+    {
+      "id": "shutdown-msb",
+      "name": "Shutdown procedure",
+      "photoArea": "switchboard",
+      "location": "shutdown-procedure",
+      "wording": "SHUTDOWN PROCEDURE",
+      "where": "Displayed at the main switchboard. Steps in order: AC main switch (inverter supply) off, then PV DC isolators off, then battery isolator off where fitted.",
+      "clause": "AS/NZS 5033 · AS/NZS 4777.1 · AS/NZS 5139",
+      "confidence": "high",
+      "tone": "danger"
+    },
+    {
+      "id": "emergency-services",
+      "name": "Emergency services information",
+      "photoArea": "switchboard",
+      "location": "emergency-contact",
+      "wording": "PV AND BATTERY EMERGENCY INFORMATION",
+      "where": "At the main switchboard or meter. State the array location, maximum DC voltage and current, and where the DC isolators are.",
+      "clause": "AS/NZS 5033:2021",
+      "confidence": "check",
+      "note": "Clause number and exact fire-emergency sign layout not confirmed.",
+      "tone": "danger"
+    },
+    {
+      "id": "backup-board",
+      "name": "Backup circuit labels",
+      "photoArea": "switchboard",
+      "location": "distribution-board",
+      "wording": "BACKUP CIRCUIT",
+      "where": "On backup circuits at the distribution board or backup board.",
+      "clause": "AS/NZS 3000 · AS/NZS 4777.1",
+      "when": [
+        "backup"
+      ],
+      "confidence": "check",
+      "tone": "danger"
+    },
+    {
+      "id": "backup-circuits",
+      "name": "Backup circuit labels",
+      "photoArea": "battery",
+      "location": "distribution-board",
+      "wording": "BACKUP SUPPLY",
+      "where": "On the backup board or on each backup circuit breaker.",
+      "clause": "AS/NZS 3000 · AS/NZS 4777.1 · AS/NZS 5139",
+      "when": [
+        "battery"
+      ],
+      "confidence": "check",
+      "tone": "danger"
+    },
+    {
+      "id": "inverter-id",
+      "name": "Inverter identification",
+      "photoArea": "inverter",
+      "location": "inverter",
+      "wording": "SOLAR PV INVERTER",
+      "where": "On or immediately next to the inverter, so it is identified from the switchboard schedule.",
+      "clause": "AS/NZS 4777.1",
+      "confidence": "check",
+      "tone": "danger"
+    },
+    {
+      "id": "shutdown-inverter",
+      "name": "Shutdown procedure",
+      "photoArea": "inverter",
+      "location": "shutdown-procedure",
+      "wording": "SHUTDOWN PROCEDURE",
+      "where": "At the inverter, where the person shutting down will see it.",
+      "clause": "AS/NZS 5033 · AS/NZS 4777.1 · AS/NZS 5139",
+      "confidence": "high",
+      "tone": "danger"
+    },
+    {
+      "id": "inverter-ac-isolator",
+      "name": "Inverter AC isolator",
+      "photoArea": "inverter",
+      "location": "ac-isolators",
+      "wording": "INVERTER AC ISOLATOR",
+      "where": "On the AC isolator at the inverter.",
+      "clause": "AS/NZS 4777.1",
+      "confidence": "check",
+      "note": "Some kits use 'SOLAR AC ISOLATOR'. Confirm the 2024 wording.",
+      "tone": "danger"
+    },
+    {
+      "id": "pv-dc-isolator",
+      "name": "PV array DC isolator",
+      "photoArea": "inverter",
+      "location": "dc-isolators",
+      "wording": "PV ARRAY DC ISOLATOR — DO NOT OPEN UNDER LOAD",
+      "where": "On each PV DC isolator at the inverter. Use the load-break wording only where the device is not load-break rated.",
+      "clause": "AS/NZS 5033:2021",
+      "when": [
+        "pv"
+      ],
+      "confidence": "check",
+      "tone": "danger"
+    },
+    {
+      "id": "rooftop-dc-isolator",
+      "name": "Rooftop PV DC isolator",
+      "photoArea": "inverter",
+      "location": "dc-isolators",
+      "wording": "PV ARRAY DC ISOLATOR",
+      "where": "On the rooftop isolator adjacent to the array, where one is fitted. AS/NZS 5033:2021 no longer requires a rooftop isolator, but if one is fitted it must be labelled.",
+      "clause": "AS/NZS 5033:2021",
+      "when": [
+        "pv",
+        "rooftop-isolator"
+      ],
+      "confidence": "check",
+      "tone": "danger"
+    },
+    {
+      "id": "dc-voltage-warning",
+      "name": "PV DC hazardous voltage warning",
+      "photoArea": "inverter",
+      "location": "dc-isolators",
+      "wording": "WARNING: PV DC — HAZARDOUS VOLTAGE WHEN EXPOSED TO LIGHT",
+      "where": "On PV DC junction boxes, combiner boxes and enclosures holding PV DC.",
+      "clause": "AS/NZS 5033:2021",
+      "when": [
+        "pv"
+      ],
+      "confidence": "check"
+    },
+    {
+      "id": "dc-cable",
+      "name": "DC cable identification",
+      "photoArea": "switchboard",
+      "location": "cable-runs",
+      "wording": "SOLAR DC",
+      "where": "Along PV DC conduits and cable runs where the cable is not obviously PV, at intervals of no more than 2 m, at each change of direction and on both sides of walls and floors.",
+      "clause": "AS/NZS 5033:2021",
+      "when": [
+        "pv"
+      ],
+      "confidence": "high",
+      "tone": "info"
+    },
+    {
+      "id": "battery-system",
+      "name": "Battery system sign",
+      "photoArea": "battery",
+      "location": "battery",
+      "wording": "BATTERY ENERGY STORAGE SYSTEM",
+      "where": "On the battery. Include chemistry and nominal voltage where the standard or the installer guide requires.",
+      "clause": "AS/NZS 5139:2019",
+      "when": [
+        "battery"
+      ],
+      "confidence": "high",
+      "tone": "danger"
+    },
+    {
+      "id": "battery-isolator",
+      "name": "Battery isolator",
+      "photoArea": "battery",
+      "location": "battery",
+      "wording": "BATTERY ISOLATOR",
+      "where": "On the battery isolator.",
+      "clause": "AS/NZS 5139:2019",
+      "when": [
+        "battery"
+      ],
+      "confidence": "high",
+      "tone": "danger"
+    },
+    {
+      "id": "shutdown-battery",
+      "name": "Shutdown procedure including the battery",
+      "photoArea": "battery",
+      "location": "shutdown-procedure",
+      "wording": "SHUTDOWN PROCEDURE",
+      "where": "At the battery, including how to isolate the battery.",
+      "clause": "AS/NZS 5139:2019",
+      "when": [
+        "battery"
+      ],
+      "confidence": "high",
+      "tone": "danger"
+    },
+    {
+      "id": "battery-hazard",
+      "name": "Restricted access / hazard sign",
+      "photoArea": "battery",
+      "location": "battery",
+      "wording": "RESTRICTED ACCESS — BATTERY SYSTEM",
+      "where": "At the battery location where the hazard classification requires it.",
+      "clause": "AS/NZS 5139:2019",
+      "when": [
+        "battery"
+      ],
+      "confidence": "check",
+      "note": "Depends on the battery's hazard classification (pre-assembled BESS vs. battery modules).",
+      "tone": "danger"
+    },
+    {
+      "id": "battery-emergency-contact",
+      "name": "Battery emergency contact",
+      "photoArea": "battery",
+      "location": "emergency-contact",
+      "wording": "EMERGENCY CONTACT: Infinity Electrical & Solar 0485 085 085",
+      "where": "At the battery system, with the installer's name and phone number.",
+      "clause": "AS/NZS 5139:2019",
+      "when": [
+        "battery"
+      ],
+      "confidence": "check"
+    },
+    {
+      "id": "three-phase-note",
+      "name": "Phase identification (three phase)",
+      "photoArea": "none",
+      "location": "main-switchboard",
+      "wording": "Label each phase the inverter connects to (L1 / L2 / L3) on the inverter supply main switch and circuit schedule",
+      "where": "Main switchboard, three-phase inverters or single-phase inverters on a three-phase supply.",
+      "clause": "AS/NZS 3000 · AS/NZS 4777.1",
+      "when": [
+        "three-phase"
+      ],
+      "confidence": "check",
+      "note": "Good practice; not quoted wording from the standard."
+    }
+  ]
+}

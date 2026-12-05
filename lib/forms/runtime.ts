@@ -1,0 +1,113 @@
+import { FORMS, type FormDefinition, type FormJob } from "@/config/forms";
+import { flattenFields, getForm } from "@/lib/sheets/load";
+import type { FieldValue } from "@/lib/sheets/types";
+
+const p2 = (n: number) => String(n).padStart(2, "0");
+
+export function auDate(when: Date): string {
+  return `${p2(when.getDate())}/${p2(when.getMonth() + 1)}/${when.getFullYear()}`;
+}
+
+export function localStamp(when: Date): string {
+  return `${when.getFullYear()}-${p2(when.getMonth() + 1)}-${p2(when.getDate())}T${p2(when.getHours())}:${p2(when.getMinutes())}`;
+}
+
+/** Starting values for a form: job details from ServiceM8, tech from this phone, date and time now. */
+export function startValues(
+  form: FormDefinition,
+  job: FormJob,
+  profile: { name?: string; licence?: string },
+  now = new Date(),
+): Record<string, FieldValue> {
+  const fromJob = form.prefill ? form.prefill(job) : {};
+  const ids = new Set(form.sections.flatMap((s) => s.fields.map((f) => f.id)));
+  const out: Record<string, FieldValue> = {
+    jobNumber: { value: job.jobNumber, confirmed: true },
+    clientName: { value: job.companyName, confirmed: true },
+    siteAddress: { value: job.address.replace(/\s*\n\s*/g, ", "), confirmed: true },
+  };
+  const jobSource = { kind: "job" as const, label: `ServiceM8 job ${job.jobNumber}`, confidence: "high" as const };
+  for (const [id, value] of Object.entries(fromJob)) {
+    if (!value) continue;
+    out[id] = { value, confirmed: true, source: jobSource };
+  }
+  const device = { kind: "device" as const, label: "Saved on this phone", confidence: "high" as const };
+  const set = (id: string, value: string | undefined, source?: FieldValue["source"]) => {
+    if (value && ids.has(id) && !out[id]?.value) out[id] = { value, confirmed: true, ...(source ? { source } : {}) };
+  };
+  set("techName", profile.name, device);
+  set("techLicence", profile.licence, device);
+  set("signName", profile.name, device);
+  set("signLicence", profile.licence, device);
+  set("workDate", auDate(now));
+  set("timeOnSite", `${p2(now.getHours())}:${p2(now.getMinutes())}`);
+  set("signedAt", localStamp(now));
+  return out;
+}
+
+export type DoneForm = { group: string; name: string; filename: string; timestamp?: string; uuid: string };
+
+/** PDFs on the job that the app's forms saved, newest first, matched by filename pattern. */
+export function formsDone(attachments: { uuid: string; name: string; timestamp?: string }[]): DoneForm[] {
+  const out: DoneForm[] = [];
+  for (const att of attachments) {
+    const form = FORMS.find((f) => f.matches.test(att.name));
+    if (!form) continue;
+    out.push({ group: form.group, name: form.groupName, filename: att.name, timestamp: att.timestamp, uuid: att.uuid });
+  }
+  return out;
+}
+
+/** The form to pick by default for this job. */
+export function suggestedGroup(job: FormJob): string {
+  return FORMS.find((f) => f.suggest?.(job))?.group || "solar-testing";
+}
+
+export function groups(): { group: string; name: string; short: string; forms: FormDefinition[] }[] {
+  const out: { group: string; name: string; short: string; forms: FormDefinition[] }[] = [];
+  for (const form of FORMS) {
+    let entry = out.find((g) => g.group === form.group);
+    if (!entry) {
+      entry = { group: form.group, name: form.groupName, short: form.groupShort, forms: [] };
+      out.push(entry);
+    }
+    entry.forms.push(form);
+  }
+  return out;
+}
+
+/** IndexedDB key for a draft. The commissioning sheet keeps its original key. */
+export function draftKeyFor(jobId: string, templateId?: string): string {
+  const form = templateId ? getForm(templateId) : undefined;
+  if (!templateId || !form || form.template.kind !== "form") return `draft:${jobId}`;
+  return `draft:${jobId}:${templateId}`;
+}
+
+export function pendingKeyFor(jobId: string, templateId?: string): string {
+  return draftKeyFor(jobId, templateId).replace(/^draft:/, "pending:");
+}
+
+/** Diary note for a form PDF. */
+export function formNote(input: {
+  templateId: string;
+  jobNumber: string;
+  address: string;
+  values: Record<string, FieldValue>;
+  filename: string;
+}): string {
+  const form = getForm(input.templateId);
+  const v = (id: string) => (input.values[id]?.value || "").trim();
+  const lines = [`${form?.noteTitle || "Form"} saved: ${input.filename}`, `Job ${input.jobNumber} — ${input.address.replace(/\s*\n\s*/g, ", ")}`];
+  if (v("proceed")) lines.push(`Safe to proceed: ${v("proceed")}${v("proceed") === "No" && input.values.proceed?.note ? ` (${input.values.proceed.note})` : ""}`);
+  const present = flattenFields(input.templateId, input.values)
+    .filter((flat) => flat.id.endsWith(".present") && v(flat.id) === "Yes")
+    .map((flat) => {
+      const key = flat.id.replace(/\.present$/, "");
+      return `${flat.field.label} (${v(`${key}.before`) || "?"} → ${v(`${key}.after`) || "?"})`;
+    });
+  if (present.length) lines.push(`Hazards: ${present.join("; ")}`);
+  if (v("signName")) lines.push(`Signed: ${v("signName")}${v("signLicence") ? ` (${v("signLicence")})` : ""}`);
+  if (v("overallResult")) lines.push(`Overall result: ${v("overallResult").toUpperCase()}`);
+  if (v("recommendations")) lines.push(`Recommendations: ${v("recommendations").slice(0, 300)}`);
+  return lines.join("\n");
+}

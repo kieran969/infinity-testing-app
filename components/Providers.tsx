@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { kvGet, kvSet, readQueue, writeQueue, type QueueItem } from "@/lib/client/db";
+import { GlobalAssistant } from "@/components/GlobalAssistant";
 import { InstallHint } from "./InstallHint";
 
 async function flushQueue() {
@@ -44,6 +45,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <>
       <InstallHint />
       {children}
+      <GlobalAssistant />
     </>
   );
 }
