@@ -1,0 +1,71 @@
+/* Infinity commissioning app shell. Drafts live in IndexedDB, not here. */
+const CACHE = "infinity-shell-v2";
+const PRECACHE = [
+  "/",
+  "/offline.html",
+  "/manifest.webmanifest",
+  "/brand/logo.png",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/icons/icon-maskable-512.png",
+  "/icons/apple-touch-icon.png",
+];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)).then(() => self.skipWaiting()),
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith("/api/")) return;
+
+  const immutable =
+    url.pathname.startsWith("/_next/static/") ||
+    url.pathname.startsWith("/icons/") ||
+    url.pathname.startsWith("/brand/") ||
+    url.pathname.startsWith("/samples/");
+
+  event.respondWith(immutable ? cacheFirst(req) : networkFirst(req));
+});
+
+async function cacheFirst(req) {
+  const cached = await caches.match(req);
+  if (cached) return cached;
+  const res = await fetch(req);
+  if (res.ok) {
+    const cache = await caches.open(CACHE);
+    cache.put(req, res.clone());
+  }
+  return res;
+}
+
+async function networkFirst(req) {
+  const cache = await caches.open(CACHE);
+  try {
+    const res = await fetch(req);
+    if (res.ok && req.method === "GET") cache.put(req, res.clone());
+    return res;
+  } catch (error) {
+    const cached = await caches.match(req);
+    if (cached) return cached;
+    if (req.mode === "navigate") {
+      const offline = await caches.match("/offline.html");
+      if (offline) return offline;
+    }
+    throw error;
+  }
+}

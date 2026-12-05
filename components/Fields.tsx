@@ -1,0 +1,340 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { GUIDANCE_DISCLAIMER } from "@/config/theme";
+import { fileToDataUrl } from "@/lib/client/photos";
+import { repeatFieldId } from "@/lib/sheets/load";
+import { rangeWarning } from "@/lib/sheets/validate";
+import type { FieldDef, FieldValue, Guidance, SectionDef } from "@/lib/sheets/types";
+
+export function GuidancePanel({ guidance }: { guidance?: Guidance }) {
+  const [open, setOpen] = useState(false);
+  if (!guidance) return null;
+  return (
+    <div className="mt-2">
+      <button
+        type="button"
+        className="tap inline-flex items-center gap-2 text-sm font-bold text-ink"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className="grid h-7 w-7 place-items-center rounded-full bg-ink text-sun text-sm">i</span>
+        How to perform this test
+      </button>
+      {open && (
+        <div className="mt-2 bg-ink text-white p-3 text-sm space-y-2">
+          {guidance.instrument && (
+            <p>
+              <span className="text-sun font-bold">Instrument. </span>
+              {guidance.instrument}
+            </p>
+          )}
+          <ol className="list-decimal pl-5 space-y-1">
+            {guidance.steps.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+          {guidance.connect && (
+            <p>
+              <span className="text-sun font-bold">Connect. </span>
+              {guidance.connect}
+            </p>
+          )}
+          {guidance.safety && (
+            <p>
+              <span className="text-sun font-bold">Safety. </span>
+              {guidance.safety}
+            </p>
+          )}
+          {guidance.acceptable && (
+            <p>
+              <span className="text-sun font-bold">Acceptable. </span>
+              {guidance.acceptable}
+            </p>
+          )}
+          <p className="font-bold text-sun">{guidance.clause}</p>
+          <p className="text-xs text-white/80">{GUIDANCE_DISCLAIMER}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SourceFlag({
+  value,
+  jobId,
+  onConfirm,
+}: {
+  value: FieldValue;
+  jobId: string;
+  onConfirm: () => void;
+}) {
+  if (!value.source) return null;
+  const thumb = value.source.attachmentId ? `/api/jobs/${jobId}/attachment/${value.source.attachmentId}` : undefined;
+  const tone = value.source.confidence === "high" ? "bg-ink text-white" : "bg-sun text-ink";
+  return (
+    <div className="mt-2 flex items-center gap-2" data-testid="source-flag">
+      {thumb && <img src={thumb} alt="" className="h-12 w-12 object-cover border-2 border-ink" />}
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={`text-xs font-bold px-2 py-1 ${tone}`}>{value.source.confidence}</span>
+          <span className="text-xs font-bold truncate">{value.source.label}</span>
+        </div>
+        {value.source.excerpt && <p className="text-xs text-muted mt-1 line-clamp-2">{value.source.excerpt}</p>}
+      </div>
+      {!value.confirmed && (
+        <button type="button" className="tap px-3 bg-sun text-ink font-bold text-sm" onClick={onConfirm}>
+          Confirm
+        </button>
+      )}
+      {value.confirmed && <span className="text-xs font-bold text-ok">Confirmed</span>}
+    </div>
+  );
+}
+
+export function FieldControl({
+  field,
+  id,
+  value,
+  jobId,
+  siblings,
+  onChange,
+}: {
+  field: FieldDef;
+  id: string;
+  value: FieldValue;
+  jobId: string;
+  siblings: Record<string, FieldValue | undefined>;
+  onChange: (next: FieldValue) => void;
+}) {
+  const expected = field.expectedField ? siblings[field.expectedField]?.value : undefined;
+  const warn = field.type === "number" && value.value && value.value !== "na" ? rangeWarning(field, value.value, expected) : null;
+  const set = (patch: Partial<FieldValue>) => onChange({ ...value, ...patch, confirmed: patch.confirmed ?? true });
+
+  return (
+    <div className="bg-surface border border-line p-3" data-testid={`field-${id}`}>
+      <div className="flex items-start justify-between gap-3">
+        <label className="font-bold leading-tight" htmlFor={id}>
+          {field.label}
+          {field.required && <span className="text-danger"> *</span>}
+        </label>
+        {field.unit && <span className="text-sm font-bold text-muted">{field.unit}</span>}
+      </div>
+      {field.hint && <p className="text-sm text-muted mt-1">{field.hint}</p>}
+
+      {field.type === "passfail" && (
+        <div className="grid grid-cols-3 gap-2 mt-3">
+          {(
+            [
+              ["pass", "Pass"],
+              ["fail", "Fail"],
+              ["na", "N/A"],
+            ] as const
+          )
+            .filter(([key]) => key !== "na" || field.allowNa !== false)
+            .map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                className={`tap font-bold border-2 border-ink ${value.value === key ? (key === "fail" ? "bg-danger text-white" : key === "na" ? "bg-ink text-white" : "bg-ok text-white") : "bg-white"}`}
+                onClick={() => set({ value: key })}
+              >
+                {label}
+              </button>
+            ))}
+        </div>
+      )}
+
+      {field.type === "number" && value.value !== "na" && (
+        <input
+          id={id}
+          inputMode="decimal"
+          className={`mt-3 w-full text-2xl font-bold border-2 px-3 py-3 ${warn ? "border-danger bg-red-50" : "border-ink bg-white"}`}
+          value={value.value}
+          onChange={(e) => set({ value: e.target.value })}
+        />
+      )}
+
+      {(field.type === "text" || field.type === "date") && value.value !== "na" && (
+        <input
+          id={id}
+          type={field.type === "date" ? "datetime-local" : "text"}
+          className="mt-3 w-full text-lg border-2 border-ink px-3 py-3 bg-white"
+          value={value.value}
+          placeholder={field.placeholder}
+          onChange={(e) => set({ value: e.target.value })}
+        />
+      )}
+
+      {field.type === "textarea" && (
+        <textarea
+          id={id}
+          className="mt-3 w-full min-h-28 text-lg border-2 border-ink px-3 py-3 bg-white"
+          value={value.value}
+          onChange={(e) => set({ value: e.target.value })}
+        />
+      )}
+
+      {field.type === "select" && value.value !== "na" && (
+        <select
+          id={id}
+          className="mt-3 w-full tap text-lg border-2 border-ink px-3 bg-white"
+          value={value.value}
+          onChange={(e) => set({ value: e.target.value })}
+        >
+          <option value="">Choose</option>
+          {(field.options || []).map((opt) => (
+            <option key={opt} value={opt}>
+              {opt}
+            </option>
+          ))}
+        </select>
+      )}
+
+      {field.type === "signature" && <SignaturePad value={value.value} onChange={(data) => set({ value: data })} />}
+
+      {field.allowNa && field.type !== "passfail" && field.type !== "signature" && (
+        <button
+          type="button"
+          className="mt-2 text-sm font-bold underline"
+          onClick={() => set({ value: value.value === "na" ? "" : "na" })}
+        >
+          {value.value === "na" ? "Enter a value instead" : "Not available"}
+        </button>
+      )}
+
+      {value.value === "na" && field.type !== "passfail" && (
+        <input
+          className="mt-2 w-full border-2 border-ink px-3 py-3"
+          placeholder="Reason this is N/A"
+          value={value.naReason || ""}
+          onChange={(e) => onChange({ ...value, value: "na", naReason: e.target.value, confirmed: true })}
+        />
+      )}
+      {field.type === "passfail" && value.value === "na" && (
+        <input
+          className="mt-2 w-full border-2 border-ink px-3 py-3"
+          placeholder="Reason for N/A"
+          value={value.naReason || ""}
+          onChange={(e) => onChange({ ...value, naReason: e.target.value, confirmed: true })}
+        />
+      )}
+      {(field.noteRequired || value.value === "fail") && value.value && value.value !== "na" && (
+        <input
+          className="mt-2 w-full border-2 border-line px-3 py-3"
+          placeholder={field.noteRequired || value.value === "fail" ? "Note required" : "Note (optional)"}
+          value={value.note || ""}
+          onChange={(e) => onChange({ ...value, note: e.target.value, confirmed: true })}
+        />
+      )}
+
+      {warn && <p className="mt-2 font-bold text-danger">Out of range: {warn}</p>}
+      <SourceFlag value={value} jobId={jobId} onConfirm={() => onChange({ ...value, confirmed: true })} />
+      <GuidancePanel guidance={field.guidance} />
+      {field.photoEvidence && (
+        <label className="mt-3 tap inline-flex items-center px-3 bg-ink text-sun font-bold cursor-pointer">
+          Photo of this check
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="sr-only"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              const photoDataUrl = await fileToDataUrl(file);
+              onChange({ ...value, photoDataUrl, confirmed: true });
+            }}
+          />
+        </label>
+      )}
+      {value.photoDataUrl && <img src={value.photoDataUrl} alt="" className="mt-2 h-20 w-20 object-cover border-2 border-ink" />}
+    </div>
+  );
+}
+
+export function SignaturePad({ value, onChange }: { value: string; onChange: (data: string) => void }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const drawing = useRef(false);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (value.startsWith("data:image")) {
+      const img = new Image();
+      img.onload = () => ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      img.src = value;
+    }
+  }, [value]);
+
+  function point(event: React.PointerEvent<HTMLCanvasElement>) {
+    const canvas = ref.current!;
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((event.clientX - rect.left) / rect.width) * canvas.width,
+      y: ((event.clientY - rect.top) / rect.height) * canvas.height,
+    };
+  }
+
+  return (
+    <div className="mt-3">
+      <canvas
+        ref={ref}
+        width={600}
+        height={180}
+        className="w-full h-32 bg-white border-2 border-ink touch-none"
+        onPointerDown={(e) => {
+          drawing.current = true;
+          const ctx = ref.current?.getContext("2d");
+          if (!ctx) return;
+          const p = point(e);
+          ctx.strokeStyle = "#121212";
+          ctx.lineWidth = 4;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+        }}
+        onPointerMove={(e) => {
+          if (!drawing.current) return;
+          const ctx = ref.current?.getContext("2d");
+          if (!ctx) return;
+          const p = point(e);
+          ctx.lineTo(p.x, p.y);
+          ctx.stroke();
+        }}
+        onPointerUp={() => {
+          drawing.current = false;
+          if (ref.current) onChange(ref.current.toDataURL("image/png"));
+        }}
+      />
+      <button
+        type="button"
+        className="mt-2 text-sm font-bold underline"
+        onClick={() => {
+          const canvas = ref.current;
+          const ctx = canvas?.getContext("2d");
+          if (!canvas || !ctx) return;
+          ctx.fillStyle = "#fff";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          onChange("");
+        }}
+      >
+        Clear signature
+      </button>
+    </div>
+  );
+}
+
+export function sectionFields(section: SectionDef, values: Record<string, FieldValue>, count: number) {
+  if (!section.repeat) return section.fields.map((field) => ({ id: field.id, field, repeatIndex: undefined as number | undefined }));
+  const n = Math.max(section.repeat.min, Math.min(section.repeat.max, count || 1));
+  const rows = [];
+  for (let i = 1; i <= n; i++) {
+    for (const field of section.fields) rows.push({ id: repeatFieldId(i, field.id), field, repeatIndex: i });
+  }
+  return rows;
+}

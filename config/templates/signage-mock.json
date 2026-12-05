@@ -1,0 +1,115 @@
+{
+  "inverter": {
+    "overall": "correct",
+    "summary": "Sample inverter photos: the required labels are the right signs, in the right place, and legible.",
+    "items": [
+      {
+        "id": "inverter-ac-isolator",
+        "status": "present",
+        "reason": "Visible and legible. Wording matches \u201cINVERTER AC ISOLATOR\u201d. Location: On the AC isolator at the inverter."
+      },
+      {
+        "id": "pv-dc-isolator",
+        "status": "present",
+        "reason": "Visible and legible. Wording matches \u201cPV ARRAY DC ISOLATOR \u2014 DO NOT OPEN UNDER LOAD\u201d. Location: On each PV DC isolator at the inverter. Use the load-break warning where the device is not rated to break load."
+      },
+      {
+        "id": "rooftop-dc-isolator",
+        "status": "present",
+        "reason": "Visible and legible. Wording matches \u201cPV ARRAY DC ISOLATOR\u201d. Location: On the rooftop isolator adjacent to the array, where one is installed."
+      },
+      {
+        "id": "shutdown-inverter",
+        "status": "present",
+        "reason": "Visible and legible. Wording matches \u201cSHUTDOWN PROCEDURE\u201d. Location: At the inverter, where the person shutting down will see the order: inverter, AC isolator, DC isolator, battery isolator."
+      },
+      {
+        "id": "inverter-id",
+        "status": "present",
+        "reason": "Visible and legible. Wording matches \u201cSOLAR PV INVERTER\u201d. Location: On or immediately next to the inverter, so it is identified as generation equipment."
+      }
+    ]
+  },
+  "battery": {
+    "overall": "needs_attention",
+    "summary": "Sample battery photos: the battery isolator label is damaged and cannot be read. The other battery signs match.",
+    "items": [
+      {
+        "id": "battery-system",
+        "status": "present",
+        "reason": "Visible and legible. Wording matches \u201cBATTERY ENERGY STORAGE SYSTEM\u201d. Location: On the battery. Include chemistry and nominal voltage where AS/NZS 5139 requires them."
+      },
+      {
+        "id": "battery-isolator",
+        "status": "illegible",
+        "reason": "A label is on the battery isolator but the wording is scuffed and cannot be read as BATTERY ISOLATOR."
+      },
+      {
+        "id": "shutdown-battery",
+        "status": "present",
+        "reason": "Visible and legible. Wording matches \u201cSHUTDOWN PROCEDURE\u201d. Location: At the battery, including how to isolate the battery."
+      },
+      {
+        "id": "battery-hazard",
+        "status": "present",
+        "reason": "Visible and legible. Wording matches \u201cRESTRICTED ACCESS \u2014 BATTERY SYSTEM\u201d. Location: At the battery location where the hazard classification requires a warning."
+      },
+      {
+        "id": "backup-circuits",
+        "status": "present",
+        "reason": "Visible and legible. Wording matches \u201cBACKUP SUPPLY\u201d. Location: On the backup board or on each backup circuit breaker."
+      }
+    ]
+  },
+  "switchboard": {
+    "overall": "needs_attention",
+    "summary": "Sample switchboard photos: the shutdown procedure is not there, and the emergency-services sign does not state voltage or isolator locations.",
+    "items": [
+      {
+        "id": "multi-msb",
+        "status": "present",
+        "reason": "Visible and legible. Wording matches \u201cWARNING: MULTIPLE SUPPLIES \u2014 ISOLATE ALL SUPPLIES BEFORE WORKING ON THIS SWITCHBOARD\u201d. Location: Main switchboard."
+      },
+      {
+        "id": "multi-meter",
+        "status": "present",
+        "reason": "Visible and legible. Wording matches \u201cWARNING: MULTIPLE SUPPLIES \u2014 ALTERNATIVE SUPPLY\u201d. Location: Meter box or metering position, where Western Power and AS/NZS 4777.1 require it."
+      },
+      {
+        "id": "ms-normal",
+        "status": "present",
+        "reason": "Visible and legible. Wording matches \u201cMAIN SWITCH (NORMAL SUPPLY)\u201d. Location: On the main switch for the grid supply."
+      },
+      {
+        "id": "ms-inverter",
+        "status": "present",
+        "reason": "Visible and legible. Wording matches \u201cMAIN SWITCH (INVERTER SUPPLY)\u201d. Location: On the main switch for the inverter supply."
+      },
+      {
+        "id": "ms-battery",
+        "status": "present",
+        "reason": "Visible and legible. Wording matches \u201cMAIN SWITCH (BATTERY SUPPLY)\u201d. Location: On the battery or alternative-supply main switch, where that switch is separate."
+      },
+      {
+        "id": "shutdown-msb",
+        "status": "missing",
+        "reason": "No shutdown procedure is visible on the main switchboard in these photos."
+      },
+      {
+        "id": "emergency-services",
+        "status": "wrong",
+        "reason": "A PV sign is on the meter box but it does not state the DC voltage or where the isolators are."
+      },
+      {
+        "id": "dc-cable",
+        "status": "present",
+        "reason": "Visible and legible. Wording matches \u201cSOLAR DC\u201d. Location: Along PV DC conduits and cable runs where the cable is not obvious."
+      },
+      {
+        "id": "backup-board",
+        "status": "present",
+        "reason": "Visible and legible. Wording matches \u201cBACKUP CIRCUIT\u201d. Location: On backup circuits at the distribution board or backup board."
+      }
+    ]
+  }
+}

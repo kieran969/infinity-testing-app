@@ -1,0 +1,69 @@
+[
+  {
+    "id": "solar",
+    "name": "Solar only",
+    "short": "PV array and inverter. No battery.",
+    "features": [
+      "pv"
+    ],
+    "sectionIds": [
+      "site",
+      "system",
+      "visual",
+      "earthing",
+      "ac-tests",
+      "rcd",
+      "pv-strings",
+      "pv-array",
+      "inverter",
+      "alternative",
+      "cables",
+      "completion"
+    ]
+  },
+  {
+    "id": "battery",
+    "name": "Battery only",
+    "short": "Battery and backup supply. No PV array.",
+    "features": [
+      "battery"
+    ],
+    "sectionIds": [
+      "site",
+      "system",
+      "visual",
+      "earthing",
+      "ac-tests",
+      "rcd",
+      "inverter",
+      "battery",
+      "alternative",
+      "cables",
+      "completion"
+    ]
+  },
+  {
+    "id": "solar-battery",
+    "name": "Solar + Battery",
+    "short": "PV array, hybrid inverter and battery.",
+    "features": [
+      "pv",
+      "battery"
+    ],
+    "sectionIds": [
+      "site",
+      "system",
+      "visual",
+      "earthing",
+      "ac-tests",
+      "rcd",
+      "pv-strings",
+      "pv-array",
+      "inverter",
+      "battery",
+      "alternative",
+      "cables",
+      "completion"
+    ]
+  }
+]
