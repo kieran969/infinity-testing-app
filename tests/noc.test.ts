@@ -93,7 +93,8 @@ describe("NOC & ESC form", () => {
     draft.values.ownerName = { value: "" };
     draft.values.ownerPhone = { value: "" };
     draft.values.ownerEmail = { value: "" };
-    draft.values.pnNumber = { value: "12345" };
+    draft.values.pnStatus = { value: "Already lodged", confirmed: true };
+    draft.values.pnNumber = { value: "" };
     const ids = blockingIssues(issuesForDraft(draft, "mock")).map((i) => i.id);
     for (const id of ["nmi", "pnNumber", "ownerName", "ownerPhone", "supplyArrangement", "signature", "temporarySupply"]) expect(ids).toContain(id);
   });
@@ -126,6 +127,23 @@ describe("NOC & ESC form", () => {
     const note = nocNote({ jobNumber: "10482", address: job.address, values: draft.values, files: ["a.pdf", "b.pdf", "b.json"] });
     expect(note.split("\n")[0]).toBe("NOC/ESC prepared, NOT yet lodged");
     expect(note).toContain("E1234567");
+  });
+
+  it("defaults to a Preliminary Notice not lodged yet: E number optional, pack starts with the PN", () => {
+    const draft = applyFormDemoFill(start(), SIG);
+    expect(draft.values.pnStatus.value).toBe("Not lodged yet – lodge it now");
+    expect(draft.values.pnNumber?.value || "").toBe("");
+    expect(blockingIssues(issuesForDraft(draft, "mock"))).toEqual([]);
+    const pack = buildEnoticePack({ jobNumber: "10482", address: job.address, values: draft.values });
+    expect(pack.screens[0].flow).toBe("Preliminary Notice");
+    expect(pack.screens[0].note).toMatch(/Lodge Preliminary Notice/);
+    const pnReview = pack.screens.find((s) => s.flow === "Preliminary Notice" && s.screen === "Review and Certify")!;
+    expect(pnReview.action).toMatch(/write the E number/);
+    const nocPn = pack.screens.find((s) => s.screen === "Preliminary Notice Details")!.fields.find((f) => f.id === "pnNumber")!;
+    expect(nocPn.value).toMatch(/step A/);
+    expect(nocNote({ jobNumber: "10482", address: job.address, values: draft.values, files: [] })).toMatch(/NOT lodged yet/);
+    draft.values.pnNumber = { value: "12345", confirmed: true };
+    expect(blockingIssues(issuesForDraft(draft, "mock")).map((i) => i.id)).toContain("pnNumber");
   });
 
   it("names files and recognises the saved pack", () => {

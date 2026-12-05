@@ -14,6 +14,17 @@ import { isoDay, safePart } from "./util";
  * prepared in the eNotice portal, so the PDF is a draft for lodgement.
  */
 
+export const PN_NEW = "Not lodged yet – lodge it now";
+export const PN_LODGED = "Already lodged";
+export const PN_NONE = "Not required";
+/** "new" = lodge the Preliminary Notice first (normal for Infinity), "lodged" = it exists, "none" = not required. */
+export function pnState(raw?: string): "new" | "lodged" | "none" {
+  const v = (raw || "").trim();
+  if (v === PN_LODGED || v === "Lodged") return "lodged";
+  if (v === PN_NONE) return "none";
+  return "new";
+}
+
 const NON_DOMESTIC = ["Commercial", "Industrial", "Mine Site", "Construction/Demolition Site", "Transportable/Mobile", "Other"];
 const yn = (id: string, label: string, extra: Partial<FieldDef> = {}): FieldDef => ({ id, label, type: "choice", options: YES_NO, required: true, ...extra });
 const ifYes = (field: string) => ({ field, in: ["Yes"] });
@@ -24,12 +35,21 @@ export const nocSections: SectionDef[] = [
   {
     id: "noc-pn",
     title: "Preliminary Notice",
-    summary: "In eNotice the NOC starts from the Preliminary Notice number. Most of the notice details below are entered (or amended) on the Preliminary Notice.",
+    summary:
+      "Usually not lodged yet: the lodgement pack then starts with the Preliminary Notice screens (filled from this form). Lodge it, then write the E number here or on the job. The NOC and ESC are lodged under that same E number.",
     layout: "details",
     enotice: { notice: "NOC", screen: "Preliminary Notice Details", guidePage: 26 },
     fields: [
-      { id: "pnStatus", label: "Preliminary Notice", type: "choice", options: ["Lodged", "Not required"], required: true, enotice: "Preliminary Notice Number, or tick 'Preliminary Notice not required'" },
-      { id: "pnNumber", label: "Preliminary Notice number", type: "text", required: true, placeholder: "E1234567", showIf: { field: "pnStatus", in: ["Lodged"] }, enotice: "Preliminary Notice Number" },
+      { id: "pnStatus", label: "Preliminary Notice", type: "choice", options: [PN_NEW, PN_LODGED, PN_NONE], required: true, enotice: "Preliminary Notice Number, or tick 'Preliminary Notice not required'" },
+      {
+        id: "pnNumber",
+        label: "Preliminary Notice number (E number)",
+        type: "text",
+        placeholder: "E1234567",
+        hint: "Required if already lodged. If you lodge it now, leave blank and add the E number once eNotice gives it.",
+        showIf: { field: "pnStatus", in: [PN_NEW, PN_LODGED, "Lodged"] },
+        enotice: "Preliminary Notice Number",
+      },
     ],
   },
   {
@@ -320,7 +340,7 @@ export const nocEsc: FormDefinition = {
   },
   companyValues: () => ({ contractorName: "Infinity Electrical & Solar Pty Ltd", contractorLicence: company.contractorLicence }),
   defaults: () => ({
-    pnStatus: "Lodged",
+    pnStatus: PN_NEW,
     installationType: "Domestic",
     units: "1",
     generators: "Yes",
@@ -348,7 +368,9 @@ export const nocEsc: FormDefinition = {
   check: (values) => {
     const v = (id: string) => (values[id]?.value || "").trim();
     const out: { id: string; message: string }[] = [];
-    if (v("pnStatus") === "Lodged" && v("pnNumber") && !E_NUMBER.test(v("pnNumber"))) out.push({ id: "pnNumber", message: "eNotice numbers look like E1234567." });
+    const pn = pnState(v("pnStatus"));
+    if (pn === "lodged" && !v("pnNumber")) out.push({ id: "pnNumber", message: "Required: the E number of the lodged Preliminary Notice." });
+    if (pn !== "none" && v("pnNumber") && !E_NUMBER.test(v("pnNumber"))) out.push({ id: "pnNumber", message: "eNotice numbers look like E1234567." });
     if (v("nocNumber") && !E_NUMBER.test(v("nocNumber"))) out.push({ id: "nocNumber", message: "eNotice numbers look like E1234567." });
     if (v("postcode") && !/^6\d{3}$/.test(v("postcode"))) out.push({ id: "postcode", message: "WA postcodes are 4 digits starting with 6." });
     if (!v("ownerName") && !v("builderName")) out.push({ id: "ownerName", message: "eNotice needs at least one name: owner/occupier or builder/client." });
@@ -358,7 +380,7 @@ export const nocEsc: FormDefinition = {
     if (v("consumerMains") === "No" && v("generators") !== "Yes" && !items.some((id) => n(v(id)) > 0)) {
       out.push({ id: "itemLights", message: "With no consumer mains, eNotice needs at least one installation item." });
     }
-    if (v("pnStatus") === "Lodged" && v("nocNumber") && v("pnNumber") && v("nocNumber").toUpperCase() !== v("pnNumber").toUpperCase()) {
+    if (pn !== "none" && v("nocNumber") && v("pnNumber") && v("nocNumber").toUpperCase() !== v("pnNumber").toUpperCase()) {
       out.push({ id: "nocNumber", message: "The NOC normally has the same E number as the Preliminary Notice. Check it." });
     }
     return out;

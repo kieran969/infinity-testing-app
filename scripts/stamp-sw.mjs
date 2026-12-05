@@ -1,6 +1,6 @@
 /**
  * Rewrites the service-worker cache name in a built sw.js.
- * The committed file stays infinity-shell-v8 so it matches the live worker.
+ * The committed file stays infinity-shell-v9 so it matches the live worker.
  * `vite build` stamps dist/client/sw.js with a version so the next deploy
  * busts the shell cache without a hand edit.
  */
