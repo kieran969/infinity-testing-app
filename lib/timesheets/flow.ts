@@ -1,3 +1,4 @@
+import { ValidationError } from "./types";
 import { accountById, timesheetStaff, type Account } from "@/lib/accounts";
 import { readEnv } from "@/lib/env";
 import { notifyAdmins, notifyStaff, type NotifyResult } from "@/lib/push/notify";
@@ -40,6 +41,18 @@ export async function submitLeave(account: Account, input: LeaveInput): Promise<
   return { leave: (await ts("leave", leave.id))!, notified };
 }
 
+/** Office "Retry ServiceM8": re-run the block (approved) or the undo (cancelled). Idempotent. */
+export async function resyncSm8(id: number): Promise<Leave> {
+  const leave = await ts("leave", id);
+  if (!leave) throw new ValidationError({ id: "Leave not found." });
+  if (leave.status === "approved") await block(leave);
+  else if (leave.status === "cancelled" || leave.status === "declined") {
+    const undo = await unblockLeave(leave);
+    if (leave.sm8Payload) await ts("setLeaveSm8", id, `cancelled: ${undo}`, { ...JSON.parse(leave.sm8Payload), status: `cancelled: ${undo}` });
+  }
+  return (await ts("leave", id))!;
+}
+
 export async function decide(actor: string, id: number, decision: "approved" | "declined", note?: string): Promise<Leave> {
   const leave = await ts("decideLeave", id, actor, decision, note);
   if (decision === "approved") await block(leave);
@@ -55,7 +68,11 @@ export async function decide(actor: string, id: number, decision: "approved" | "
 export async function cancel(actor: string, isAdmin: boolean, id: number, reason?: string): Promise<Leave> {
   const leave = await ts("cancelLeave", id, actor, isAdmin, reason);
   const undo = await unblockLeave(leave);
-  if (leave.sm8Payload) await ts("setLeaveSm8", id, `cancelled: ${undo}`, JSON.parse(leave.sm8Payload));
+  if (leave.sm8Payload) {
+    const prev = JSON.parse(leave.sm8Payload);
+    // created stays so a failed undo can be retried; status says what happened
+    await ts("setLeaveSm8", id, `cancelled: ${undo}`, { ...prev, status: `cancelled: ${undo}` });
+  }
   if (!isAdmin) await notifyAdmins({ title: "Leave cancelled", body: `${accountById(leave.staffId)?.name || leave.staffId} cancelled ${LEAVE_LABEL[leave.type].toLowerCase()} leave ${leaveRange(leave)}.`, url: "/admin?tab=leave" }, "leave-cancelled");
   return (await ts("leave", id))!;
 }

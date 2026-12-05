@@ -371,3 +371,104 @@ describe("Staff & PINs", () => {
     expect(maskMobile("0400 000 001")).toBe("04xx xxx 001");
   });
 });
+
+describe("ServiceM8 leave block ON (availability) against a mocked ServiceM8", () => {
+  type Call = { method: string; url: string; body?: Record<string, unknown> };
+  let calls: Call[];
+  let records: Map<string, Record<string, unknown>>;
+  const realFetch = globalThis.fetch;
+  beforeEach(() => {
+    calls = [];
+    records = new Map();
+    process.env.SERVICEM8_API_KEY = "fake-key-for-test";
+    process.env.SERVICEM8_API_BASE = "https://sm8.mock.invalid/api_1.0";
+    process.env.LEAVE_SM8_BLOCK = "availability";
+    process.env.STAFF_ACCOUNTS = JSON.stringify([
+      { id: "sam-example", name: "Sam Example", role: "staff", timesheet: true, mobile: "", sm8Uuid: "11111111-1111-4111-8111-111111111111", pin: "111111" },
+      { id: "kim-admin", name: "Kim Admin", role: "admin", timesheet: false, mobile: "", sm8Uuid: "", pin: "999999" },
+    ]);
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method || "GET";
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      calls.push({ method, url, body });
+      if (!url.startsWith("https://sm8.mock.invalid/")) return new Response("{}", { status: 200 }); // push etc.
+      const m = url.match(/availability\/([0-9a-f-]{36})\.json$/);
+      if (m && method === "GET") return records.has(m[1]) ? Response.json(records.get(m[1])) : new Response("{}", { status: 404 });
+      if (m && method === "POST") {
+        records.set(m[1], { ...records.get(m[1]), ...body, active: String(body.active) });
+        return Response.json({ errorCode: 0 });
+      }
+      if (url.endsWith("/availability.json") && method === "POST") {
+        if (records.has(body.uuid)) return new Response("dup", { status: 400 });
+        records.set(body.uuid, { ...body, active: String(body.active) });
+        return new Response("{}", { status: 200, headers: { "x-record-uuid": body.uuid } });
+      }
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch;
+  });
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    delete process.env.SERVICEM8_API_KEY;
+    delete process.env.SERVICEM8_API_BASE;
+    delete process.env.LEAVE_SM8_BLOCK;
+  });
+  const sm8 = () => calls.filter((c) => c.url.startsWith("https://sm8.mock.invalid/"));
+
+  it("sick leave writes one staff-leave entry straight away in the same format as existing leave", async () => {
+    const { leave } = await submitLeave(accountById("sam-example")!, { type: "sick", startDay: "2026-12-02", endDay: "2026-12-03" });
+    expect(leave.sm8Status).toBe("blocked");
+    const posts = sm8().filter((c) => c.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(posts[0].url).toBe("https://sm8.mock.invalid/api_1.0/availability.json");
+    expect(posts[0].body).toEqual({
+      uuid: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/),
+      active: 1,
+      regarding_object: "staff",
+      regarding_object_uuid: "11111111-1111-4111-8111-111111111111",
+      name: `Sick leave (Infinity App #${leave.id})`,
+      availability_type: "staff-annual-leave",
+      start_timestamp: "2026-12-02 00:00:00",
+      end_timestamp: "2026-12-03 23:59:59",
+    });
+  });
+
+  it("pending leave writes nothing; approval writes once; retries never duplicate", async () => {
+    const { leave } = await submitLeave(accountById("sam-example")!, { type: "annual", startDay: "2026-12-14", endDay: "2026-12-18" });
+    expect(sm8()).toHaveLength(0);
+    const ok = await decide("Kim", leave.id, "approved");
+    expect(ok.sm8Status).toBe("blocked");
+    expect(records.size).toBe(1);
+    const { resyncSm8 } = await import("@/lib/timesheets/flow");
+    const n = sm8().length;
+    await resyncSm8(leave.id); // already blocked: no ServiceM8 calls at all
+    expect(sm8().length).toBe(n);
+    // Even if our record of it were lost, the fixed uuid is found and not re-created
+    core.setLeaveSm8(leave.id, "failed 500 after 0 of 1", { status: "failed", mode: "availability", writes: [], created: [] });
+    await resyncSm8(leave.id);
+    expect(records.size).toBe(1);
+    expect(sm8().filter((c) => c.method === "POST" && c.url.endsWith("/availability.json"))).toHaveLength(1);
+    expect(core.leave(leave.id)!.sm8Status).toBe("blocked");
+  });
+
+  it("declined leave writes nothing", async () => {
+    const { leave } = await submitLeave(accountById("sam-example")!, { type: "unpaid", startDay: "2026-12-14", endDay: "2026-12-14" });
+    await decide("Kim", leave.id, "declined", "Too busy");
+    expect(sm8()).toHaveLength(0);
+  });
+
+  it("cancelling after approval sets the entry active:0 (and repeating is harmless)", async () => {
+    const { leave } = await submitLeave(accountById("sam-example")!, { type: "sick", startDay: "2026-12-02", endDay: "2026-12-02", partDay: true, hours: 3 });
+    const uuid = [...records.keys()][0];
+    expect(records.get(uuid)).toMatchObject({ start_timestamp: "2026-12-02 07:00:00", end_timestamp: "2026-12-02 10:00:00" });
+    const c = await cancel("Kim", true, leave.id, "came in after all");
+    expect(c.sm8Status).toBe("cancelled: undone (1 set active:0)");
+    expect(records.get(uuid)!.active).toBe("0");
+    const last = sm8().at(-1)!;
+    expect(last).toMatchObject({ method: "POST", url: `https://sm8.mock.invalid/api_1.0/availability/${uuid}.json`, body: { active: 0 } });
+    const { resyncSm8 } = await import("@/lib/timesheets/flow");
+    await resyncSm8(leave.id);
+    expect(records.get(uuid)!.active).toBe("0");
+    expect(records.size).toBe(1);
+  });
+});

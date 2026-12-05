@@ -113,7 +113,7 @@ office/admin login. Logins last 180 days on the phone. 8 wrong PINs in 15 minute
 | `STAFF_ACCOUNTS`, `PIN_PEPPER` | personal PIN logins (secrets) |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (optional) | Web Push (secrets; raw P-256 keys, base64url) |
 | `TIMESHEET_EXPORT_TOKEN` | bearer token for the weekly export (secret) |
-| `LEAVE_SM8_BLOCK` | `off` (default) / `availability` / `jobactivity`: block approved leave in ServiceM8. `jobactivity` also needs `LEAVE_SM8_JOB_UUID` (a "Staff leave" job). The exact writes are shown on each leave card. |
+| `LEAVE_SM8_BLOCK` | `availability` (set in wrangler.jsonc; code default `off`) / `jobactivity` / `off`: block approved and sick leave in ServiceM8 as a staff-leave availability entry (fixed uuid per leave, so retries never duplicate; cancelling sets it active:0). `jobactivity` also needs `LEAVE_SM8_JOB_UUID` (a "Staff leave" job). The exact writes are shown on each leave card. |
 | `SMS_FALLBACK`, `GHL_API_KEY`, `GHL_LOCATION_ID`, `GHL_FROM_NUMBER` | SMS when a person has no push device, via GoHighLevel. Off by default. |
 | `LEAVE_DAY_HOURS` | hours in a full leave day (default 7.6) |
 | `APP_ORIGIN` | link base in notifications (default the workers.dev URL) |

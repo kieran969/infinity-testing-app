@@ -245,6 +245,11 @@ function LeaveCard({ l, name, children }: { l: Leave; name: string; children?: R
           {writes.length > 0 && <button type="button" className="underline" onClick={() => setShow(!show)}>{show ? "hide" : "show"} what it writes</button>}
         </p>
       )}
+      {l.sm8Status && /fail/.test(l.sm8Status) && (
+        <button type="button" className="mt-1 underline font-bold text-danger" onClick={async () => { const r = await postJson(`/api/admin/leave/${l.id}`, { decision: "resync" }); alert(r.ok ? `ServiceM8: ${(r.data as { leave?: { sm8Status?: string } }).leave?.sm8Status}` : r.data.error || "Failed"); location.reload(); }}>
+          Retry ServiceM8
+        </button>
+      )}
       {show && <pre className="text-[10px] bg-black/5 p-2 mt-1 overflow-x-auto">{JSON.stringify(writes, null, 1)}</pre>}
       {children}
     </div>
