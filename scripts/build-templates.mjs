@@ -82,6 +82,7 @@ const sections = [
       num("panelIsc", "Panel Isc (nameplate)", "A", g("Module data plate", ["Short-circuit current at STC from the data plate."]), { when: ["pv"] }),
       num("panelVmp", "Panel Vmp (nameplate)", "V", g("Module data plate", ["Maximum-power voltage from the data plate."]), { when: ["pv"] }),
       num("panelImp", "Panel Imp (nameplate)", "A", g("Module data plate", ["Maximum-power current from the data plate."]), { when: ["pv"] }),
+      num("panelVocTempCoeff", "Panel Voc temperature coefficient", "%/°C", g("Module data plate or datasheet", ["Temperature coefficient of Voc (β Voc), usually about −0.25 to −0.30 %/°C.", "Used for the cold-morning maximum Voc check. Leave blank if neither the plate nor the datasheet shows it."]), { required: false, when: ["pv"] }),
       num("stringCount", "Number of strings", "", g("AS/NZS 5033", ["How many PV strings you will record tests for.", "The string test step repeats once per string."], { acceptable: "1 to 12." }), { when: ["pv"], allowNa: false, minOk: 1, maxOk: 12 }),
       text("stringLayout", "String layout", g("AS/NZS 5033", ["Example: 8+7. Module counts per string."]), { when: ["pv"] }),
       text("inverterMake", "Inverter make", g("AS/NZS 4777.1", ["Read the inverter data plate."])),
@@ -89,6 +90,14 @@ const sections = [
       text("inverterSerial", "Inverter serial", g("AS/NZS 4777.1", ["Read the serial from the inverter data plate, not from the box."])),
       num("inverterKw", "Inverter AC rating", "kW", g("Inverter data plate", ["Rated AC output from the plate."])),
       num("inverterKva", "Inverter rating", "kVA", g("Inverter data plate", ["Rated apparent power if the plate shows kVA. N/A if the plate only states kW."])),
+      num("inverterRatedAcA", "Inverter rated AC output current", "A", g("Inverter data plate", ["Rated (nominal) AC output current per phase from the plate."]), { required: false }),
+      num("inverterMaxDcV", "Inverter max DC input voltage", "V", g("Inverter data plate", ["Maximum PV input voltage from the plate. The coldest-morning string Voc must stay below it."]), { required: false, when: ["pv"] }),
+      num("inverterMpptCount", "Number of MPPTs", "", g("Inverter data plate or datasheet", ["How many MPPT inputs the inverter has."]), { required: false, when: ["pv"] }),
+      num("inverterMpptMinV", "MPPT range minimum", "V", g("Inverter data plate or datasheet", ["Lower end of the MPPT operating range."]), { required: false, when: ["pv"] }),
+      num("inverterMpptMaxV", "MPPT range maximum", "V", g("Inverter data plate or datasheet", ["Upper end of the MPPT operating range."]), { required: false, when: ["pv"] }),
+      num("inverterMaxInputA", "Max input current per MPPT", "A", g("Inverter data plate", ["Maximum DC operating input current per MPPT."]), { required: false, when: ["pv"] }),
+      num("inverterMaxIscA", "Max short-circuit current per MPPT", "A", g("Inverter data plate", ["Maximum PV short-circuit current per MPPT."]), { required: false, when: ["pv"] }),
+      text("inverterBackupRating", "Backup / EPS output rating", g("Inverter data plate", ["Backup port rating as printed, for example 10 kVA or 43.5 A."]), { required: false }),
       {
         id: "inverterPhases",
         label: "Phases",
@@ -103,6 +112,11 @@ const sections = [
       text("batterySerial", "Battery serial", g("AS/NZS 5139", ["Serial from the battery data plate or module stack label the manufacturer tells you to record."]), { when: ["battery"] }),
       num("batteryKwh", "Battery capacity", "kWh", g("Battery data plate", ["Usable or nameplate energy as printed. Say which in the note if both are printed."]), { when: ["battery"] }),
       num("batteryVoltage", "Battery nominal voltage", "V", g("Battery data plate", ["Nominal DC voltage from the plate."]), { when: ["battery"] }),
+      num("batteryModuleCount", "Battery modules", "", g("Battery data plate / job documents", ["How many battery modules are installed. Capacity above is the total."]), { required: false, when: ["battery"] }),
+      num("batteryVoltageMin", "Battery operating voltage minimum", "V", g("Battery data plate or datasheet", ["Lower end of the operating voltage range."]), { required: false, when: ["battery"] }),
+      num("batteryVoltageMax", "Battery operating voltage maximum", "V", g("Battery data plate or datasheet", ["Upper end of the operating voltage range."]), { required: false, when: ["battery"] }),
+      num("batteryMaxChargeA", "Battery max charge current", "A", g("Battery data plate or datasheet", ["Maximum continuous charge current for the installed bank."]), { required: false, when: ["battery"] }),
+      num("batteryMaxDischargeA", "Battery max discharge current", "A", g("Battery data plate or datasheet", ["Maximum continuous discharge current for the installed bank."]), { required: false, when: ["battery"] }),
       text("backupCircuits", "Backup / EPS circuits", g("AS/NZS 4777.1 · AS/NZS 5139", ["List the circuits supplied in backup, for example fridge, lighting, power circuit 4.", "N/A with reason if this system has no backup output."]), { type: "textarea" }),
     ],
   },
@@ -350,6 +364,7 @@ const sections = [
         "Record the number and make sure the method above matches how you took it.",
         "Isc close to nameplate means strong sun. A low operating current can be cloud, not a fault — say so if it is.",
       ], { instrument: "DC clamp meter around one string conductor, or an Isc-rated method.", connect: "Clamp a single conductor, not the whole twin.", safety: "Do not disconnect under load to get the clamp on.", acceptable: "Consistent with irradiance and the nameplate Isc or Imp." }), { photoEvidence: true }),
+      num("iscExpected", "Isc expected (STC, from plate)", "A", g("AS/NZS 5033", ["Panel Isc from the data plate. Calculated by the app, not measured.", "A measured Isc should be at or below this in normal sun. Readings over 1.25 × plate Isc are flagged."], { instrument: "Calculation from the data plate." }), { required: false }),
       num("irPos", "Insulation resistance positive to earth", "MΩ", g("AS/NZS 5033", [
         "Array isolated from the inverter. Short or link the string positive and negative only if the test method you are using requires a combined test — otherwise test positive to earth with negative floating, as your 5033 method states.",
         "Use the test voltage selected below.",
@@ -381,6 +396,11 @@ const sections = [
     mandatory: true,
     when: ["pv"],
     fields: [
+      num("arrayKwp", "Array size (DC, STC)", "kWp", g("Data plates", ["Panel Pmax × panel quantity. Calculated by the app."], { instrument: "Calculation from the data plate." }), { required: false }),
+      num("dcAcRatio", "DC:AC ratio", "", g("CEC guidelines · inverter datasheet", ["Array kWp ÷ inverter AC kW. Calculated by the app.", "Above 1.33 is flagged: check the inverter's allowed oversize and the STC (rebate) rules."], { acceptable: "Up to 1.33 for STC eligibility, and within the inverter's own limit." }), { required: false, maxOk: 1.33 }),
+      num("vocColdMax", "Max string Voc at the coldest cell temperature", "V", g("AS/NZS 5033", ["Panel Voc × modules in the longest string × (1 + |β Voc| × (25 − coldest cell °C)). Calculated by the app.", "Must stay below the inverter maximum DC input voltage, and the cable and isolator ratings."], { instrument: "Calculation from the data plate." }), { required: false }),
+      num("vmpHotMin", "Min string Vmp at the hottest cell temperature", "V", g("AS/NZS 5033 · inverter instructions", ["Panel Vmp × modules in the shortest string, corrected to the hottest cell temperature. Calculated by the app.", "Should stay above the MPPT minimum."], { instrument: "Calculation from the data plate." }), { required: false }),
+      num("stringIscMax", "Max string Isc (1.25 × plate Isc)", "A", g("AS/NZS 5033", ["1.25 × panel Isc, per string. Calculated by the app.", "Must not exceed the inverter's max short-circuit current per MPPT."], { instrument: "Calculation from the data plate." }), { required: false }),
       pf("vocColdOk", "Array Voc at lowest expected temperature within equipment ratings", g("AS/NZS 5033", [
         "Calculate or confirm maximum array Voc at the lowest expected cell temperature.",
         "It must sit under the inverter maximum DC voltage and the cable and isolator voltage ratings.",
@@ -502,6 +522,7 @@ const sections = [
       num("socPercent", "State of charge", "%", g("AS/NZS 5139 · manufacturer", [
         "Read SOC from the battery or the inverter screen at handover.",
       ], { instrument: "Battery or inverter display.", acceptable: "A displayed SOC, 0 to 100." }), { minOk: 0, maxOk: 100, photoEvidence: true }),
+      num("batteryDcVoltageMeasured", "Battery DC voltage measured", "V", g("AS/NZS 5139 · manufacturer", ["Measure at the battery isolator or read from the BMS.", "Compared with the battery's operating voltage range from the plate."], { instrument: "DC voltmeter or the BMS display.", acceptable: "Inside the operating voltage range on the plate or datasheet." }), { required: false }),
       pf("docsHandedPass", "Shutdown procedure and manuals left with the client", g("AS/NZS 5139 · AS/NZS 5033 · AS/NZS 4777.1", [
         "Leave the shutdown procedure and the operating manuals. Show the client how to shut the system down.",
       ], { acceptable: "Documents on site and the client shown the shutdown." })),

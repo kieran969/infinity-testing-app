@@ -3,7 +3,7 @@ import { withSession } from "@/lib/http";
 import { visionMode } from "@/lib/mode";
 import { mapToFields } from "@/lib/parse/map-sheet";
 import { parseJobText } from "@/lib/parse/notes";
-import { getJob, listAttachments, listNotes, downloadAttachment } from "@/lib/servicem8/client";
+import { getJob, listNotes, downloadAttachment } from "@/lib/servicem8/client";
 import { readJobNotes, readNameplates, type VisionImage } from "@/lib/vision";
 
 type PhotoIn = { name?: string; dataUrl?: string; attachmentId?: string };
@@ -44,26 +44,18 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     };
     const job = await getJob(id);
     if (!job) return Response.json({ error: "Job not found." }, { status: 404 });
-    const [notes, attachments] = await Promise.all([listNotes(id), listAttachments(id)]);
+    const notes = await listNotes(id);
     const text = [job.description, ...notes.map((n) => n.note)].filter(Boolean).join("\n");
     const [parsed, modelNotes] = await Promise.all([Promise.resolve(parseJobText(text)), readJobNotes(text)]);
     const images: VisionImage[] = [];
-    const used = new Set<string>();
     for (const [slot, plate] of Object.entries(body.plates || {})) {
       for (const photo of plate.photos || []) {
         const image = await toImage(photo, slot);
         if (!image) continue;
-        if (image.attachmentId) used.add(image.attachmentId);
         images.push(image);
       }
     }
-    for (const attachment of attachments) {
-      if (used.has(attachment.uuid)) continue;
-      if (!/png|jpe?g|webp|image/i.test(`${attachment.fileType} ${attachment.contentType} ${attachment.name}`)) continue;
-      const image = await toImage({ attachmentId: attachment.uuid, name: attachment.name }, "job");
-      if (image) images.push(image);
-      if (images.length >= 8) break;
-    }
+    // Photos already in the ServiceM8 diary are read by /scan/photos (sorted, classified, resized on the phone).
     const vision = await readNameplates(images.filter((img) => img.base64 || img.attachmentId));
     const fields = mapToFields({
       job: { clientName: job.companyName, address: job.address, jobNumber: job.jobNumber },

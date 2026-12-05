@@ -3,12 +3,15 @@
 import { Suspense, useEffect, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Header } from "@/components/Header";
+import { ScanBanner } from "@/components/ScanBanner";
 import { draftKey, kvSet } from "@/lib/client/db";
+import { getJobScan, newestPhotos, platePhotos, scanFields, startJobScan, useJobScan } from "@/lib/client/job-scan";
+import { enrichValues, mergeScanFields } from "@/lib/sheets/merge";
 import { fileToDataUrl, urlToDataUrl } from "@/lib/client/photos";
 import { platesFor, signageFor } from "@/lib/sheets/load";
 import type { FieldValue, PlateSlotState, SheetDraft, SignageSectionState } from "@/lib/sheets/types";
 
-type Att = { uuid: string; name: string };
+type Att = { uuid: string; name: string; fileType?: string; timestamp?: string; kind?: "image" | "pdf" | "other" };
 
 export default function PlatesPage() {
   return (
@@ -28,6 +31,7 @@ function PlatesInner() {
   const [plates, setPlates] = useState<Record<string, PlateSlotState>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const scan = useJobScan(params.id);
 
   useEffect(() => {
     const initial: Record<string, PlateSlotState> = {};
@@ -35,7 +39,10 @@ function PlatesInner() {
     setPlates(initial);
     fetch(`/api/jobs/${params.id}`)
       .then((r) => r.json())
-      .then((data) => setAttachments(data.attachments || []))
+      .then((data) => {
+        setAttachments(data.attachments || []);
+        if (data.vision === "openai") startJobScan(params.id, data.attachments || []);
+      })
       .catch(() => setError("Could not load job photos."));
     // slots identity changes each render if we depend on it; template id is stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -75,6 +82,10 @@ function PlatesInner() {
       for (const [id, prefill] of Object.entries(data.fields || {}) as [string, { value: string; source: FieldValue["source"] }][]) {
         values[id] = { value: prefill.value, source: prefill.source, confirmed: false };
       }
+      // Plate values read from photos and documents already in ServiceM8. Only fills empty fields; the scan may still be running (the sheet picks up late results).
+      const merged = enrichValues(mergeScanFields(values, scanFields(getJobScan(params.id))).values).values as Record<string, FieldValue>;
+      for (const key of Object.keys(values)) delete values[key];
+      Object.assign(values, merged);
       const profile = JSON.parse(localStorage.getItem("ies-tech") || "{}") as { name?: string; licence?: string };
       if (!values.installerName && profile.name) {
         values.installerName = { value: profile.name, confirmed: false, source: { kind: "device", label: "Saved on this phone", confidence: "high" } };
@@ -123,13 +134,34 @@ function PlatesInner() {
       <main className="px-4 py-4 max-w-lg mx-auto pb-28" data-testid="plates">
         <h1 className="text-2xl font-bold">Photograph the data plates</h1>
         <p className="text-sm mt-2">Photos are optional. A missing plate photo will not stop you saving. Type any details the photo does not fill in.</p>
+        <ScanBanner scan={scan} jobId={params.id} onRetry={() => startJobScan(params.id, attachments, { force: true })} />
         <div className="mt-4 space-y-4">
           {slots.map((slot) => {
             const state = plates[slot.id] || { photos: [], unavailable: false, reason: "" };
+            const slotKind = (["inverter", "battery", "panel"] as const).find((k) => slot.id.includes(k));
+            const foundIds = slotKind ? platePhotos(scan, slotKind) : [];
+            const foundFields = slotKind ? scanFields(scan).filter((f) => f.plateSlot === slotKind || (f.kind === "document" && f.key.startsWith(slotKind))) : [];
             return (
               <section key={slot.id} className="bg-surface border border-line p-3" data-testid={`plate-${slot.id}`}>
                 <h2 className="text-xl font-bold">{slot.title}</h2>
                 <p className="text-sm mt-1">{slot.prompt}</p>
+                {(foundIds.length > 0 || foundFields.length > 0) && (
+                  <div className="mt-3 border-2 border-ink bg-white p-2" data-testid={`found-${slot.id}`}>
+                    <p className="text-xs font-bold">{foundIds.length ? "From ServiceM8 photo" : "From ServiceM8 document"} · pre-filled, check on the sheet</p>
+                    <div className="mt-2 flex gap-2">
+                      {foundIds.slice(0, 3).map((id) => (
+                        <img key={id} src={`/api/jobs/${params.id}/attachment/${id}`} alt={`${slot.title} found in ServiceM8`} className="h-16 w-16 object-cover border-2 border-ink" />
+                      ))}
+                      <ul className="text-xs min-w-0">
+                        {foundFields.slice(0, 8).map((f) => (
+                          <li key={`${f.kind}-${f.key}`} className="truncate">
+                            <span className={`font-bold px-1 ${f.confidence === "high" ? "bg-ink text-white" : "bg-sun"}`}>{f.confidence}</span> {f.key.replace(/^(inverter|battery|panel)/, "")}: <b>{f.value}</b>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-2 mt-3">
                   <label className="tap inline-flex items-center px-3 bg-sun text-ink font-bold cursor-pointer">
                     Take photo
@@ -146,11 +178,11 @@ function PlatesInner() {
                     <input type="file" accept="image/*" className="sr-only" onChange={(e) => e.target.files?.[0] && addFile(slot.id, e.target.files[0])} />
                   </label>
                 </div>
-                {attachments.length > 0 && (
+                {newestPhotos(attachments, 40).length > 0 && (
                   <div className="mt-3">
                     <p className="text-xs font-bold text-muted">Or use a photo already on the job</p>
                     <div className="flex gap-2 overflow-x-auto mt-2">
-                      {attachments.map((att) => (
+                      {[...newestPhotos(attachments, 40)].sort((a, b) => Number(foundIds.includes(b.uuid)) - Number(foundIds.includes(a.uuid))).map((att) => (
                         <button key={att.uuid} type="button" onClick={() => addJob(slot.id, att)} data-testid={`use-${slot.id}-${att.uuid}`}>
                           <img src={`/api/jobs/${params.id}/attachment/${att.uuid}`} alt={att.name} className="h-20 w-20 object-cover border-2 border-ink" />
                         </button>

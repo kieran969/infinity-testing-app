@@ -1,7 +1,8 @@
 import { GUIDANCE_DISCLAIMER } from "@/config/theme";
 import { readEnv } from "@/lib/env";
 import { flattenFields, sectionsFor } from "@/lib/sheets/load";
-import { issuesForDraft, rangeWarning } from "@/lib/sheets/validate";
+import { dynamicLimits, limitText } from "@/lib/sheets/derive";
+import { fieldWarning, issuesForDraft } from "@/lib/sheets/validate";
 import type { FieldValue } from "@/lib/sheets/types";
 
 export type AssistantFlag = {
@@ -50,13 +51,16 @@ export function readingLines(templateId: string, values: Record<string, FieldVal
           ? `s${flat.repeatIndex}.${flat.field.expectedField}`
           : flat.field.expectedField
         : "";
-      const warning =
-        flat.field.type === "number" && raw !== "na" ? rangeWarning(flat.field, raw, expectedId ? values[expectedId]?.value : undefined) : null;
+      const warning = fieldWarning(flat.field, flat.id, raw, values, expectedId ? values[expectedId]?.value : undefined);
+      const limits = flat.field.type === "number" ? limitText(dynamicLimits(flat.id, values), flat.field.unit) : "";
+      const src = value?.source;
+      const origin =
+        src && ["photo", "document", "datasheet", "calculated"].includes(src.kind) ? `${src.label}${value?.confirmed ? ", confirmed" : ""}` : "";
       const shown = raw === "na" ? `N/A (${value?.naReason || "no reason"})` : `${raw}${flat.field.unit ? " " + flat.field.unit : ""}`;
       const label = flat.repeatIndex ? `${flat.section.repeat?.label || "Item"} ${flat.repeatIndex} — ${flat.field.label}` : flat.field.label;
-      return { id: flat.id, label, value: shown.slice(0, 180), warning };
+      return { id: flat.id, label, value: shown.slice(0, 180), warning, ...(limits ? { expected: limits } : {}), ...(origin ? { source: origin } : {}) };
     })
-    .filter((row): row is { id: string; label: string; value: string; warning: string | null } => !!row);
+    .filter((row): row is { id: string; label: string; value: string; warning: string | null; expected?: string; source?: string } => !!row);
 }
 
 export function guidanceText(templateId: string, sectionId?: string): string {
@@ -129,6 +133,7 @@ export async function runAssistant(input: AssistantRequest, fetchImpl: typeof fe
     "Standards in view: AS/NZS 3000, AS/NZS 3008, AS/NZS 5033, AS/NZS 4777.1, AS/NZS 4777.2, AS/NZS 5139, AS/NZS 3017, and WA network practice.",
     GUIDANCE_DISCLAIMER,
     "Never change, invent, or overwrite a recorded result. Range warnings supplied to you are the source of truth for out-of-range numbers.",
+    "Each reading may carry 'expected' (limits calculated from the data plates: expected string Voc ±5%, 1.25 × Isc, inverter max DC V, MPPT window, battery voltage window) and 'source' (where a pre-filled value came from). Compare measured readings with the expected values. Values marked 'Calculated from data plate' are calculations, not measurements.",
     "Return JSON only: {\"reply\":\"plain English\",\"flags\":[{\"id\":\"field id\",\"label\":\"name\",\"reason\":\"why it looks wrong\",\"recheck\":\"what to do again\"}]}",
     "flags only for readings that are unacceptable or suspicious. Use only ids from the readings list. If nothing is wrong, flags is empty.",
     "For how-to answers, follow the app guidance below, include the safety line, and say this is guidance.",

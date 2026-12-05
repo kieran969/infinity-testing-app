@@ -1,0 +1,38 @@
+{
+  "note": "Datasheet values for equipment Infinity installs. Used only when no data plate photo gives the value, and always shown as 'From datasheet' for the tech to check against the plate. Add a model only from the manufacturer's datasheet, with its URL.",
+  "models": [
+    {
+      "kind": "panel",
+      "make": "JA Solar",
+      "model": "JAM54D40-475/LR",
+      "aliases": ["JAM54D40 475 LR", "DeepBlue 4.0 Pro 475"],
+      "source": "https://www.jasolar.com/uploadfile/fujian/2025/0718/cf64c1ba049abeb.pdf",
+      "fields": { "panelWp": "475", "panelVoc": "40.55", "panelIsc": "14.67", "panelVmp": "34.18", "panelImp": "13.90", "panelVocTempCoeff": "-0.25" }
+    },
+    {
+      "kind": "inverter",
+      "make": "KSTAR",
+      "model": "E10KT-D22",
+      "aliases": ["E10KTD22"],
+      "source": "https://www.kstarnewenergy.com/DOWNLOADS/Datasheet_E(4~12)KT-D22_AU_V5.pdf",
+      "fields": {
+        "inverterKw": "10", "inverterPhases": "3", "inverterRatedAcA": "14.5",
+        "inverterMaxDcV": "1000", "inverterMpptCount": "2", "inverterMpptMinV": "140", "inverterMpptMaxV": "950",
+        "inverterMaxInputA": "20", "inverterMaxIscA": "25"
+      }
+    },
+    {
+      "kind": "battery",
+      "make": "KSTAR",
+      "model": "BP48100PF1A-G2",
+      "aliases": ["BP48100PF1AG2"],
+      "perModule": true,
+      "source": "https://www.kstarnewenergy.com/DOWNLOADS/Datasheet_BP48100PF1A-G2%282P~8P%29_AU_V4.pdf",
+      "fields": {
+        "batteryVoltage": "51.2", "batteryVoltageMin": "44.8", "batteryVoltageMax": "57.6", "chemistry": "LFP (LiFePO4)",
+        "batteryKwhPerModule": "5.12", "batteryMaxChargeA": "80", "batteryMaxDischargeA": "80"
+      },
+      "bank": { "batteryMaxChargeA": { "1": "80", "2": "160", "3": "240", "default": "240" }, "batteryMaxDischargeA": { "1": "80", "2": "160", "3": "240", "default": "240" } }
+    }
+  ]
+}

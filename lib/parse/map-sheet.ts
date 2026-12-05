@@ -2,12 +2,15 @@ import type { Confidence } from "@/lib/sheets/types";
 import type { ParsedItem } from "./notes";
 
 export type PrefillSource = {
-  kind: "note" | "photo" | "job" | "calculated" | "company";
+  kind: "note" | "photo" | "job" | "calculated" | "company" | "document" | "datasheet";
   label: string;
   excerpt?: string;
   confidence: Confidence;
   attachmentId?: string;
   plateSlot?: string;
+  calcValue?: string;
+  filledValue?: string;
+  url?: string;
 };
 
 export type Prefill = {

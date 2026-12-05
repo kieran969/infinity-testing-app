@@ -1,3 +1,4 @@
+import { dynamicLimits, limitWarning } from "./derive";
 import { flattenFields, signageFor, type FlatField } from "./load";
 import type { FieldDef, FieldValue, SheetDraft, SignageSectionState } from "./types";
 
@@ -36,6 +37,18 @@ export function rangeWarning(field: FieldDef, raw: string, expectedRaw?: string)
     }
   }
   return null;
+}
+
+/** Template limits plus limits that come from the data plate (expected Voc ±5%, inverter maximums, battery window). */
+export function fieldWarning(
+  field: FieldDef,
+  id: string,
+  raw: string,
+  values: Record<string, FieldValue | undefined>,
+  expectedRaw?: string,
+): string | null {
+  if (field.type !== "number" || !raw || raw === "na") return null;
+  return rangeWarning(field, raw, expectedRaw) || limitWarning(dynamicLimits(id, values), raw, field.unit);
 }
 
 function fieldRequiredMessage(field: FieldDef): string {
@@ -112,7 +125,7 @@ export function issuesForDraft(draft: Pick<SheetDraft, "templateId" | "values" |
       const expected = flat.field.expectedField
         ? siblingValue(draft.values, flat, flat.field.expectedField)
         : undefined;
-      const warn = rangeWarning(flat.field, value.value, expected);
+      const warn = fieldWarning(flat.field, flat.id, value.value, draft.values, expected);
       if (warn) {
         anyWarn = true;
         issues.push({

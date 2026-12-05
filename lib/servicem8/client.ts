@@ -160,18 +160,37 @@ export async function listNotes(jobUuid: string): Promise<NoteRecord[]> {
   }));
 }
 
+const IMAGE_TYPES = /^\.?(jpe?g|png|webp|gif|heic|heif|avif)$/i;
+
+export function attachmentKind(fileType: string, name = ""): "image" | "pdf" | "other" {
+  const t = fileType.toLowerCase();
+  if (IMAGE_TYPES.test(t) || /\.(jpe?g|png|webp|heic|avif)$/i.test(name)) return "image";
+  if (/^\.?pdf$/.test(t) || /\.pdf$/i.test(name)) return "pdf";
+  return "other";
+}
+
 export async function listAttachments(jobUuid: string): Promise<AttachmentRecord[]> {
-  if (serviceMode() === "mock") return MOCK_ATTACHMENTS[jobUuid] || [];
+  if (serviceMode() === "mock") {
+    return (MOCK_ATTACHMENTS[jobUuid] || []).map((a) => ({ ...a, kind: a.kind || attachmentKind(a.fileType, a.name) }));
+  }
   const filter = encodeURIComponent(`related_object eq 'job' and related_object_uuid eq '${jobUuid}' and active eq 1`);
   const res = await sm8(`attachment.json?$filter=${filter}`);
   if (!res.ok) throw new Error(`ServiceM8 attachments failed (${res.status}).`);
   const rows = (await res.json()) as Record<string, unknown>[];
-  return (Array.isArray(rows) ? rows : []).map((row) => ({
-    uuid: asText(row.uuid),
-    name: asText(row.attachment_name || row.file_name || "attachment"),
-    fileType: asText(row.file_type),
-    contentType: asText(row.content_type || "application/octet-stream"),
-  }));
+  return (Array.isArray(rows) ? rows : [])
+    .map((row) => {
+      const fileType = asText(row.file_type);
+      const name = asText(row.attachment_name || row.file_name || "attachment");
+      return {
+        uuid: asText(row.uuid),
+        name,
+        fileType,
+        contentType: asText(row.content_type || "application/octet-stream"),
+        timestamp: asText(row.timestamp) || undefined,
+        kind: attachmentKind(fileType, name),
+      };
+    })
+    .sort((a, b) => String(b.timestamp || "").localeCompare(String(a.timestamp || "")));
 }
 
 export async function downloadAttachment(uuid: string): Promise<DownloadedFile> {

@@ -318,6 +318,24 @@
         ]
       },
       {
+        "id": "panelVocTempCoeff",
+        "label": "Panel Voc temperature coefficient",
+        "type": "number",
+        "unit": "%/°C",
+        "required": false,
+        "allowNa": true,
+        "guidance": {
+          "clause": "Module data plate or datasheet",
+          "steps": [
+            "Temperature coefficient of Voc (β Voc), usually about −0.25 to −0.30 %/°C.",
+            "Used for the cold-morning maximum Voc check. Leave blank if neither the plate nor the datasheet shows it."
+          ]
+        },
+        "when": [
+          "pv"
+        ]
+      },
+      {
         "id": "stringCount",
         "label": "Number of strings",
         "type": "number",
@@ -422,6 +440,135 @@
         }
       },
       {
+        "id": "inverterRatedAcA",
+        "label": "Inverter rated AC output current",
+        "type": "number",
+        "unit": "A",
+        "required": false,
+        "allowNa": true,
+        "guidance": {
+          "clause": "Inverter data plate",
+          "steps": [
+            "Rated (nominal) AC output current per phase from the plate."
+          ]
+        }
+      },
+      {
+        "id": "inverterMaxDcV",
+        "label": "Inverter max DC input voltage",
+        "type": "number",
+        "unit": "V",
+        "required": false,
+        "allowNa": true,
+        "guidance": {
+          "clause": "Inverter data plate",
+          "steps": [
+            "Maximum PV input voltage from the plate. The coldest-morning string Voc must stay below it."
+          ]
+        },
+        "when": [
+          "pv"
+        ]
+      },
+      {
+        "id": "inverterMpptCount",
+        "label": "Number of MPPTs",
+        "type": "number",
+        "unit": "",
+        "required": false,
+        "allowNa": true,
+        "guidance": {
+          "clause": "Inverter data plate or datasheet",
+          "steps": [
+            "How many MPPT inputs the inverter has."
+          ]
+        },
+        "when": [
+          "pv"
+        ]
+      },
+      {
+        "id": "inverterMpptMinV",
+        "label": "MPPT range minimum",
+        "type": "number",
+        "unit": "V",
+        "required": false,
+        "allowNa": true,
+        "guidance": {
+          "clause": "Inverter data plate or datasheet",
+          "steps": [
+            "Lower end of the MPPT operating range."
+          ]
+        },
+        "when": [
+          "pv"
+        ]
+      },
+      {
+        "id": "inverterMpptMaxV",
+        "label": "MPPT range maximum",
+        "type": "number",
+        "unit": "V",
+        "required": false,
+        "allowNa": true,
+        "guidance": {
+          "clause": "Inverter data plate or datasheet",
+          "steps": [
+            "Upper end of the MPPT operating range."
+          ]
+        },
+        "when": [
+          "pv"
+        ]
+      },
+      {
+        "id": "inverterMaxInputA",
+        "label": "Max input current per MPPT",
+        "type": "number",
+        "unit": "A",
+        "required": false,
+        "allowNa": true,
+        "guidance": {
+          "clause": "Inverter data plate",
+          "steps": [
+            "Maximum DC operating input current per MPPT."
+          ]
+        },
+        "when": [
+          "pv"
+        ]
+      },
+      {
+        "id": "inverterMaxIscA",
+        "label": "Max short-circuit current per MPPT",
+        "type": "number",
+        "unit": "A",
+        "required": false,
+        "allowNa": true,
+        "guidance": {
+          "clause": "Inverter data plate",
+          "steps": [
+            "Maximum PV short-circuit current per MPPT."
+          ]
+        },
+        "when": [
+          "pv"
+        ]
+      },
+      {
+        "id": "inverterBackupRating",
+        "label": "Backup / EPS output rating",
+        "type": "text",
+        "required": false,
+        "allowNa": true,
+        "guidance": {
+          "clause": "Inverter data plate",
+          "steps": [
+            "Backup port rating as printed, for example 10 kVA or 43.5 A."
+          ]
+        }
+      },
+      {
         "id": "inverterPhases",
         "label": "Phases",
         "type": "select",
@@ -515,6 +662,91 @@
           "clause": "Battery data plate",
           "steps": [
             "Nominal DC voltage from the plate."
+          ]
+        },
+        "when": [
+          "battery"
+        ]
+      },
+      {
+        "id": "batteryModuleCount",
+        "label": "Battery modules",
+        "type": "number",
+        "unit": "",
+        "required": false,
+        "allowNa": true,
+        "guidance": {
+          "clause": "Battery data plate / job documents",
+          "steps": [
+            "How many battery modules are installed. Capacity above is the total."
+          ]
+        },
+        "when": [
+          "battery"
+        ]
+      },
+      {
+        "id": "batteryVoltageMin",
+        "label": "Battery operating voltage minimum",
+        "type": "number",
+        "unit": "V",
+        "required": false,
+        "allowNa": true,
+        "guidance": {
+          "clause": "Battery data plate or datasheet",
+          "steps": [
+            "Lower end of the operating voltage range."
+          ]
+        },
+        "when": [
+          "battery"
+        ]
+      },
+      {
+        "id": "batteryVoltageMax",
+        "label": "Battery operating voltage maximum",
+        "type": "number",
+        "unit": "V",
+        "required": false,
+        "allowNa": true,
+        "guidance": {
+          "clause": "Battery data plate or datasheet",
+          "steps": [
+            "Upper end of the operating voltage range."
+          ]
+        },
+        "when": [
+          "battery"
+        ]
+      },
+      {
+        "id": "batteryMaxChargeA",
+        "label": "Battery max charge current",
+        "type": "number",
+        "unit": "A",
+        "required": false,
+        "allowNa": true,
+        "guidance": {
+          "clause": "Battery data plate or datasheet",
+          "steps": [
+            "Maximum continuous charge current for the installed bank."
+          ]
+        },
+        "when": [
+          "battery"
+        ]
+      },
+      {
+        "id": "batteryMaxDischargeA",
+        "label": "Battery max discharge current",
+        "type": "number",
+        "unit": "A",
+        "required": false,
+        "allowNa": true,
+        "guidance": {
+          "clause": "Battery data plate or datasheet",
+          "steps": [
+            "Maximum continuous discharge current for the installed bank."
           ]
         },
         "when": [
@@ -1310,6 +1542,22 @@
         "photoEvidence": true
       },
       {
+        "id": "iscExpected",
+        "label": "Isc expected (STC, from plate)",
+        "type": "number",
+        "unit": "A",
+        "required": false,
+        "allowNa": true,
+        "guidance": {
+          "clause": "AS/NZS 5033",
+          "steps": [
+            "Panel Isc from the data plate. Calculated by the app, not measured.",
+            "A measured Isc should be at or below this in normal sun. Readings over 1.25 × plate Isc are flagged."
+          ],
+          "instrument": "Calculation from the data plate."
+        }
+      },
+      {
         "id": "irPos",
         "label": "Insulation resistance positive to earth",
         "type": "number",
@@ -1384,6 +1632,86 @@
       "pv"
     ],
     "fields": [
+      {
+        "id": "arrayKwp",
+        "label": "Array size (DC, STC)",
+        "type": "number",
+        "unit": "kWp",
+        "required": false,
+        "allowNa": true,
+        "guidance": {
+          "clause": "Data plates",
+          "steps": [
+            "Panel Pmax × panel quantity. Calculated by the app."
+          ],
+          "instrument": "Calculation from the data plate."
+        }
+      },
+      {
+        "id": "dcAcRatio",
+        "label": "DC:AC ratio",
+        "type": "number",
+        "unit": "",
+        "required": false,
+        "allowNa": true,
+        "guidance": {
+          "clause": "CEC guidelines · inverter datasheet",
+          "steps": [
+            "Array kWp ÷ inverter AC kW. Calculated by the app.",
+            "Above 1.33 is flagged: check the inverter's allowed oversize and the STC (rebate) rules."
+          ],
+          "acceptable": "Up to 1.33 for STC eligibility, and within the inverter's own limit."
+        },
+        "maxOk": 1.33
+      },
+      {
+        "id": "vocColdMax",
+        "label": "Max string Voc at the coldest cell temperature",
+        "type": "number",
+        "unit": "V",
+        "required": false,
+        "allowNa": true,
+        "guidance": {
+          "clause": "AS/NZS 5033",
+          "steps": [
+            "Panel Voc × modules in the longest string × (1 + |β Voc| × (25 − coldest cell °C)). Calculated by the app.",
+            "Must stay below the inverter maximum DC input voltage, and the cable and isolator ratings."
+          ],
+          "instrument": "Calculation from the data plate."
+        }
+      },
+      {
+        "id": "vmpHotMin",
+        "label": "Min string Vmp at the hottest cell temperature",
+        "type": "number",
+        "unit": "V",
+        "required": false,
+        "allowNa": true,
+        "guidance": {
+          "clause": "AS/NZS 5033 · inverter instructions",
+          "steps": [
+            "Panel Vmp × modules in the shortest string, corrected to the hottest cell temperature. Calculated by the app.",
+            "Should stay above the MPPT minimum."
+          ],
+          "instrument": "Calculation from the data plate."
+        }
+      },
+      {
+        "id": "stringIscMax",
+        "label": "Max string Isc (1.25 × plate Isc)",
+        "type": "number",
+        "unit": "A",
+        "required": false,
+        "allowNa": true,
+        "guidance": {
+          "clause": "AS/NZS 5033",
+          "steps": [
+            "1.25 × panel Isc, per string. Calculated by the app.",
+            "Must not exceed the inverter's max short-circuit current per MPPT."
+          ],
+          "instrument": "Calculation from the data plate."
+        }
+      },
       {
         "id": "vocColdOk",
         "label": "Array Voc at lowest expected temperature within equipment ratings",
@@ -1784,6 +2112,23 @@
         "minOk": 0,
         "maxOk": 100,
         "photoEvidence": true
+      },
+      {
+        "id": "batteryDcVoltageMeasured",
+        "label": "Battery DC voltage measured",
+        "type": "number",
+        "unit": "V",
+        "required": false,
+        "allowNa": true,
+        "guidance": {
+          "clause": "AS/NZS 5139 · manufacturer",
+          "steps": [
+            "Measure at the battery isolator or read from the BMS.",
+            "Compared with the battery's operating voltage range from the plate."
+          ],
+          "instrument": "DC voltmeter or the BMS display.",
+          "acceptable": "Inside the operating voltage range on the plate or datasheet."
+        }
       },
       {
         "id": "docsHandedPass",

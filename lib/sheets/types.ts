@@ -87,12 +87,18 @@ export type FieldValue = {
   confirmed?: boolean;
   photoDataUrl?: string;
   source?: {
-    kind: "note" | "photo" | "job" | "calculated" | "company" | "device";
+    kind: "note" | "photo" | "job" | "calculated" | "company" | "device" | "document" | "datasheet";
     label: string;
     excerpt?: string;
     confidence: Confidence;
     attachmentId?: string;
     plateSlot?: string;
+    /** The value as calculated, so a tech edit can be told apart and never overwritten. */
+    calcValue?: string;
+    /** The value as auto-filled from a photo, document or datasheet. */
+    filledValue?: string;
+    /** Datasheet URL when the value came from the equipment library. */
+    url?: string;
   };
 };
 
