@@ -75,7 +75,7 @@ function SourceFlag({
 }) {
   if (!value.source) return null;
   const thumb = value.source.attachmentId ? `/api/jobs/${jobId}/attachment/${value.source.attachmentId}` : undefined;
-  const tone = value.source.confidence === "high" ? "bg-ink text-white" : "bg-sun text-ink";
+  const tone = value.source.confidence === "high" ? "bg-ink text-white" : value.source.confidence === "low" ? "bg-alert text-white" : "bg-sun text-ink";
   return (
     <div className="mt-2 flex items-center gap-2" data-testid="source-flag">
       {thumb && <img src={thumb} alt="" className="h-12 w-12 object-cover border-2 border-ink" />}

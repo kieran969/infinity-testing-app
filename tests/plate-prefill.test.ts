@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyDerived, deriveValues, dynamicLimits, limitText, limitWarning } from "@/lib/sheets/derive";
 import { datasheetValues, findEquipment } from "@/lib/equipment/library";
 import { applyDatasheet, enrichValues, mergeScanFields, reconcileScan } from "@/lib/sheets/merge";
-import { cleanValue, pickEquipmentDocs, scanDocuments, scanPhotos, type ScanField } from "@/lib/vision/scan";
+import { cleanValue, extractPlate, pickEquipmentDocs, scanDocuments, scanPhotos, type ScanField } from "@/lib/vision/scan";
 import { fieldWarning } from "@/lib/sheets/validate";
 import { newestPhotos } from "@/lib/client/job-scan";
 import type { FieldValue } from "@/lib/sheets/types";
@@ -165,7 +165,7 @@ describe("photo and document scanning (mocked OpenAI)", () => {
     );
     expect(out.skipped).toBe(1);
     expect(calls[0].detail).toEqual(["low", "low", "low"]);
-    expect(calls).toHaveLength(2); // illegible panel photo is not read
+    expect(calls).toHaveLength(3); // classify + two parallel reads of the inverter plate; the illegible panel photo is not read
     expect(calls[1].detail).toEqual(["high"]);
     expect(out.fields.map((f) => [f.key, f.value, f.attachmentId])).toEqual([
       ["inverterModel", "E10KT-D22", "a1"],
@@ -173,22 +173,40 @@ describe("photo and document scanning (mocked OpenAI)", () => {
     ]);
   });
 
+  it("marks values the two plate reads disagree on as low confidence", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "test-key");
+    let n = 0;
+    const fake = vi.fn(async () => {
+      n += 1;
+      return reply({ fields: { inverterModel: { value: n === 1 ? "S5-GR1P5K" : "SS-GR1P5K", excerpt: "Model: S5-GR1P5K SS-GR1P5K" }, inverterMaxDcV: { value: "600" }, ...(n === 1 ? { inverterMaxIscA: { value: "22" } } : {}) } });
+    });
+    const fields = await extractPlate("inverter", [{ attachmentId: "a1", dataUrl: "data:image/jpeg;base64,AAAA" }], fake as unknown as typeof fetch);
+    const by = Object.fromEntries(fields.map((f) => [f.key, f]));
+    expect(by.inverterModel.confidence).toBe("low");
+    expect(by.inverterModel.excerpt).toMatch(/S5-GR1P5K or SS-GR1P5K/);
+    expect(by.inverterMaxDcV.confidence).toBe("high");
+    expect(by.inverterMaxIscA.confidence).toBe("medium");
+  });
+
   it("maps document equipment to sheet fields", async () => {
     vi.stubEnv("OPENAI_API_KEY", "test-key");
     const fake = vi.fn(async () =>
       reply({
         equipment: [
-          { kind: "panel", make: "JA Solar", model: "JAM54D40-475/LR", qty: 19, ratingKw: 0.475 },
-          { kind: "inverter", make: "KSTAR", model: "E10KT-D22", qty: 1, ratingKw: 10, phases: "3" },
-          { kind: "battery", make: "KSTAR", model: "BP48100PF1A-G2", qty: 4, ratingKwh: 5.12 },
+          { kind: "panel", make: "JA Solar", model: "JAM54D40-475/LR", qty: 19, ratingKw: 0.475, quote: "19 x JA Solar JAM54D40-475/LR 475W", document: "Invoice.pdf" },
+          { kind: "inverter", make: "KSTAR", model: "E10KT-D22", qty: 1, ratingKw: 10, phases: "3", quote: "KSTAR E10KT-D22 10kW three phase" },
+          { kind: "battery", make: "KSTAR", model: "BP48100PF1A-G2", qty: 4, ratingKwh: 5.12, quote: "4 x KSTAR BP48100PF1A-G2" },
+          { kind: "inverter", make: "Fronius", model: "Primo 6.0-1", qty: 1, quote: "Solar installation" },
         ],
         exportLimitKw: 1.5,
-        source: "Invoice",
+        exportQuote: "Approved export limit 1.5 kW",
       }),
     );
     const out = await scanDocuments([{ attachmentId: "d1", name: "Invoice.pdf", base64: "JVBERi0=" }], fake as unknown as typeof fetch);
     const m = Object.fromEntries(out.fields.map((f) => [f.key, f.value]));
     expect(m).toMatchObject({ panelQty: "19", panelWp: "475", inverterKw: "10", inverterPhases: "3", batteryModuleCount: "4", batteryKwh: "20.48", exportApprovedKw: "1.5" });
+    expect(out.equipment.map((e) => e.model)).not.toContain("Primo 6.0-1"); // no evidence in its quote
+    expect(out.fields[0].documentName).toBe("Invoice.pdf");
   });
 
   it("picks equipment documents and skips bills", () => {

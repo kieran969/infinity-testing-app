@@ -82,7 +82,7 @@ Each value is either null (not printed) or {"value":"text","confidence":"high|me
 Go through the label row by row and fill every key that is printed.
 Rules:
 - Serial is printed after "S/N", "SN" or "Serial No." (often beside a barcode or QR code). Never use a monitoring / Wi-Fi / dongle / registry / MAC / check-code number as the serial.
-- Copy make, model and serial character for character from the label (e.g. "Model: S5-GR1P5K" gives "S5-GR1P5K"; check 1/7, 0/O, 5/S carefully). make is the brand on the label.
+- Copy make, model and serial character for character from the label: the model is exactly the text after "Model" / "Type" (check 1/7, 0/O, 5/S, B/8 carefully). make is the brand on the label. excerpt is the printed text the value came from.
 - Numbers are digits only, no units, with every decimal exactly as printed ("16.5A" is 16.5, "8.5A" is 8.5; never round).
 - inverterKw and inverterKva are in kW / kVA: convert "5000W" to 5 and "5500VA" to 5.5. batteryKwh in kWh.
 - Values given per MPPT like "2×11A" are per input: inverterMaxInputA is 11 and inverterMpptCount is 2. Never add them up. inverterMaxIscA is the PV short-circuit (Isc PV / absolute maximum) current per input.
@@ -169,7 +169,30 @@ function sanity(key: string, value: string): string {
 }
 
 /** Step 2: read the plates of one kind (high detail, up to 3 photos, ideally cropped to the label). */
+/**
+ * Reads the plate twice in parallel and compares: agreeing values keep their confidence, values read only once drop to
+ * medium, and disagreeing values are kept as low confidence with both readings shown, so the tech checks the plate.
+ */
 export async function extractPlate(kind: PlateKind, picks: PhotoIn[], fetchImpl: typeof fetch = fetch): Promise<ScanField[]> {
+  const [a, b] = await Promise.all([extractOnce(kind, picks, fetchImpl), extractOnce(kind, picks, fetchImpl)]);
+  const same = (x: string, y: string) => x.toLowerCase().replace(/[^a-z0-9.]/g, "") === y.toLowerCase().replace(/[^a-z0-9.]/g, "");
+  const keys = [...new Set([...a.map((f) => f.key), ...b.map((f) => f.key)])];
+  const out: ScanField[] = [];
+  for (const key of keys) {
+    const x = a.find((f) => f.key === key);
+    const y = b.find((f) => f.key === key);
+    if (x && y) {
+      if (same(x.value, y.value)) out.push(x.confidence === "high" && y.confidence !== "high" ? y : x);
+      else out.push({ ...x, confidence: "low", excerpt: `Two reads disagreed: ${x.value} or ${y.value}. Check the plate. ${x.excerpt}`.slice(0, 160) });
+    } else {
+      const one = (x || y)!;
+      out.push({ ...one, confidence: one.confidence === "high" ? "medium" : one.confidence });
+    }
+  }
+  return out;
+}
+
+async function extractOnce(kind: PlateKind, picks: PhotoIn[], fetchImpl: typeof fetch = fetch): Promise<ScanField[]> {
   const usable = picks.filter((p) => SUPPORTED.test(p.dataUrl)).slice(0, MAX_PER_PLATE);
   if (!usable.length) return [];
   type Row = { key?: string; value?: unknown; confidence?: string; image?: number; excerpt?: string };
@@ -201,11 +224,13 @@ export async function extractPlate(kind: PlateKind, picks: PhotoIn[], fetchImpl:
       kind: "photo",
     });
   }
-  // Guards for mistakes seen on real plates (ServiceM8 jobs 4406, 4410).
+  // Guards for mistakes seen on real plates (ServiceM8 jobs 4406, 4410). Text values must appear in their own excerpt.
+  const squash = (t: string) => t.toLowerCase().replace(/[^a-z0-9]/g, "");
   const isBatteryInverter = kind === "battery" && !fields.some((f) => f.key === "batteryModel" || f.key === "batteryKwh");
   return fields.filter((f) => {
     if (/Serial$/.test(f.key) && /monitor|wi-?fi|dongle|regist|mac|check ?code/i.test(f.excerpt)) return false;
     if (f.key === "batterySerial" && isBatteryInverter) return false;
+    if (/(Make|Model|Serial)$/.test(f.key) && !squash(f.excerpt).includes(squash(f.value))) return false;
     return true;
   });
 }
@@ -232,9 +257,11 @@ export type DocIn = { attachmentId: string; name: string; base64: string };
 export type Equipment = { kind: PlateKind; make: string; model: string; qty: number | null; ratingKw: number | null; ratingKwh: number | null; phases: string };
 export type DocScan = { equipment: Equipment[]; exportLimitKw: number | null; stringLayout: string; fields: ScanField[]; documents: string[] };
 
-const DOC_PROMPT = `These are documents from a WA solar/battery job (invoice, proposal, design, supplier order, Notice of Completion). Extract the equipment actually installed (ignore removed or old equipment).
-Return JSON only: {"equipment":[{"kind":"panel|inverter|battery","make":"","model":"exact model code if printed","qty":0,"ratingKw":null,"ratingKwh":null,"phases":"1|3|"}],"exportLimitKw":null,"stringLayout":"","source":"document name the equipment came from"}
-Rules: copy model codes exactly (e.g. JAM54D40-475/LR, E10KT-D22). qty is the number installed. ratingKw is the inverter AC kW or the panel W divided by 1000. ratingKwh is per battery module if modules are listed, else the total. exportLimitKw is the approved / applied export limit if stated. stringLayout like "10+9" only if stated. Never guess.`;
+const DOC_PROMPT = `These are PDF documents attached to a WA solar/battery job (invoice, proposal, design, supplier order, Notice of Completion).
+List ONLY equipment whose make or model is actually printed in these documents. Many invoices have no line items: then return an empty list. Never guess, never use typical equipment, never invent a document name.
+Return JSON only: {"equipment":[{"kind":"panel|inverter|battery","make":"","model":"","qty":null,"ratingKw":null,"ratingKwh":null,"phases":"","quote":"the exact line of text this came from","document":"file name it came from"}],"exportLimitKw":null,"exportQuote":"","stringLayout":""}
+Rules: copy model codes character for character. quote must be copied verbatim from the document and contain the model or make. Ignore equipment that is being removed or replaced. qty is the number installed. ratingKw is the inverter AC kW or the panel W divided by 1000. ratingKwh is per battery module if modules are listed, else the total. exportLimitKw only if an approved / applied export limit is printed (quote it in exportQuote). stringLayout like "10+9" only if printed.
+If nothing is printed, return {"equipment":[],"exportLimitKw":null,"exportQuote":"","stringLayout":""}.`;
 
 export async function scanDocuments(docs: DocIn[], fetchImpl: typeof fetch = fetch): Promise<DocScan> {
   if (!docs.length) return { equipment: [], exportLimitKw: null, stringLayout: "", fields: [], documents: [] };
@@ -244,11 +271,21 @@ export async function scanDocuments(docs: DocIn[], fetchImpl: typeof fetch = fet
       ...docs.map((d) => ({ type: "file" as const, file: { filename: d.name.replace(/[^\w.\- ]/g, "").slice(0, 60) || "document.pdf", file_data: `data:application/pdf;base64,${d.base64}` } })),
     ],
     fetchImpl,
-  )) as { equipment?: Partial<Equipment>[]; exportLimitKw?: unknown; stringLayout?: unknown; source?: unknown };
+  )) as {
+    equipment?: (Partial<Equipment> & { quote?: unknown; document?: unknown })[];
+    exportLimitKw?: unknown;
+    exportQuote?: unknown;
+    stringLayout?: unknown;
+  };
+  const names = docs.map((d) => d.name);
+  const squash = (t: unknown) => String(t || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const equipment: Equipment[] = [];
   for (const e of raw.equipment || []) {
     if (e.kind !== "panel" && e.kind !== "inverter" && e.kind !== "battery") continue;
     if (!e.model && !e.make) continue;
+    // Evidence check: the model (or make) must appear in the quoted line, else the item is treated as invented.
+    const quote = squash(e.quote);
+    if (!quote || (e.model ? !quote.includes(squash(e.model)) : !quote.includes(squash(e.make)))) continue;
     equipment.push({
       kind: e.kind,
       make: String(e.make || "").trim(),
@@ -259,9 +296,13 @@ export async function scanDocuments(docs: DocIn[], fetchImpl: typeof fetch = fet
       phases: e.phases === "1" || e.phases === "3" ? e.phases : "",
     });
   }
-  const exportLimitKw = Number.isFinite(Number(raw.exportLimitKw)) && raw.exportLimitKw !== null && raw.exportLimitKw !== "" ? Number(raw.exportLimitKw) : null;
+  const exportLimitKw =
+    raw.exportLimitKw !== null && raw.exportLimitKw !== "" && Number.isFinite(Number(raw.exportLimitKw)) && squash(raw.exportQuote).includes(squash(raw.exportLimitKw))
+      ? Number(raw.exportLimitKw)
+      : null;
   const stringLayout = /^\d+(\s*[+]\s*\d+)*$/.test(String(raw.stringLayout || "").trim()) ? String(raw.stringLayout).replace(/\s/g, "") : "";
-  const documentName = String(raw.source || docs[0].name).slice(0, 80);
+  const firstDoc = String((raw.equipment || []).find((e) => e && e.document)?.document || "");
+  const documentName = (names.find((n) => squash(n) === squash(firstDoc) || squash(n).includes(squash(firstDoc))) || names.join(", ")).slice(0, 80);
   const fields: ScanField[] = [];
   const add = (key: string, value: string | number | null, excerpt: string) => {
     if (value === null || value === "") return;
