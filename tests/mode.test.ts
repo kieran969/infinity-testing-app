@@ -9,6 +9,8 @@ afterEach(() => {
 
 describe("service mode", () => {
   it("stays in mock when no ServiceM8 credential is set", () => {
+    delete process.env.SERVICEM8_API_KEY;
+    delete process.env.SERVICEM8_ACCESS_TOKEN;
     process.env.SERVICEM8_MODE = "mock";
     expect(serviceMode()).toBe("mock");
   });

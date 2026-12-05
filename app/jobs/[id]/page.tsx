@@ -66,7 +66,7 @@ export default function JobPage() {
         <h2 className="mt-6 font-bold">Photos on the job</h2>
         <div className="mt-2 flex gap-2 overflow-x-auto">
           {attachments.map((att) => (
-            <img key={att.uuid} src={`/api/jobs/${job.uuid}/attachment/${att.uuid}`} alt={att.name} className="h-24 w-24 object-cover border-2 border-ink" />
+            <img key={att.uuid} src={`/api/jobs/${job.uuid}/attachment/${att.uuid}`} alt={att.name} loading="lazy" decoding="async" className="h-24 w-24 shrink-0 object-cover border-2 border-ink" />
           ))}
           {attachments.length === 0 && <p className="text-sm text-muted">No photos yet.</p>}
         </div>

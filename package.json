@@ -7,6 +7,7 @@
     "build": "vite build",
     "preview": "wrangler dev --config dist/server/wrangler.json --port 8787",
     "deploy": "vite build && wrangler deploy --config dist/server/wrangler.json",
+    "deploy:r2": "vite build && node scripts/patch-r2.mjs && wrangler deploy --config dist/server/wrangler.json",
     "start": "wrangler dev --config dist/server/wrangler.json --port 8787",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",

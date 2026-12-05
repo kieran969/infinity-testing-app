@@ -139,9 +139,9 @@ Signage is one step with three photo areas: inverter, battery (when the template
 
 The app runs on Cloudflare Workers through [vinext](https://github.com/cloudflare/vinext) (the supported Next.js-on-Workers path) and Wrangler. The Worker name is `infinity-testing-app` in `wrangler.jsonc`. There is no shared CDN or image cache: pages are dynamic, and the logo is a static file.
 
-Drafts and the offline upload queue stay in IndexedDB on the phone. Photos stay on the phone until Save, then go to ServiceM8 in the same request. Mock mode keeps the generated PDF (and a copy of the note) in the R2 bucket bound as `SHEETS`, so the confirmation screen can open it. Live mode does not write that bucket; the PDF is the ServiceM8 attachment.
+Drafts and the offline upload queue stay in IndexedDB on the phone. Photos stay on the phone until Save, then go to ServiceM8 in the same request. Live mode does not need R2: the PDF is the ServiceM8 attachment. The `SHEETS` R2 binding is optional and is only for keeping a copy of a mock-mode PDF. This account does not have R2 enabled, so the default config leaves that binding out.
 
-Build, then preview the built Worker locally. `wrangler dev` simulates R2 on this machine, so the preview works before the remote bucket exists.
+Build, then preview the built Worker locally:
 
 ```bash
 npm install
@@ -155,11 +155,16 @@ npx wrangler dev --config dist/server/wrangler.json --port 8787
 
 Log in once with `npx wrangler login`. That chooses the Cloudflare account. If the login can see more than one account, set `CLOUDFLARE_ACCOUNT_ID` in the shell (or `account_id` in `wrangler.jsonc`) before deploy. Do not commit the account id if you would rather keep it only in the shell.
 
-Create the bucket before the first deploy so the `SHEETS` binding resolves.
+Skip the R2 bucket. Live mode never writes it, and `npm run deploy` does not declare the `SHEETS` binding.
+
+If the account later has R2 and you want mock-mode PDFs stored there:
 
 ```bash
 npx wrangler r2 bucket create infinity-testing-app-sheets
+npm run deploy:r2
 ```
+
+`deploy:r2` builds, adds the `SHEETS` binding to `dist/server/wrangler.json`, and deploys. The source `wrangler.jsonc` stays without R2 so the next plain deploy still works on an account that cannot use R2.
 
 ### Secrets
 
@@ -196,16 +201,16 @@ npm run build
 npx wrangler deploy --config dist/server/wrangler.json
 ```
 
-`npm run deploy` builds and then runs that deploy. `wrangler secret put` uploads the secret and deploys the current Worker version, so set secrets after the first code deploy, or deploy again afterwards.
+`npm run deploy` is that build and deploy, with no R2 binding. Use `npm run deploy:r2` only after the account can create R2 buckets. `wrangler secret put` uploads the secret and deploys the current Worker version, so set secrets after the first code deploy, or deploy again afterwards.
 
 ### Bindings
 
 | Binding | Type | Name |
 | --- | --- | --- |
 | `ASSETS` | Workers static assets | Built client (`dist/client`), including the logo, icons, and sample photos |
-| `SHEETS` | R2 | Bucket `infinity-testing-app-sheets` |
+| `SHEETS` | R2, optional | Bucket `infinity-testing-app-sheets`, only with `npm run deploy:r2` |
 
-No KV or D1. The Worker uses the `nodejs_compat` flag so PDF generation and the session HMAC can run.
+No KV or D1. Live deploys do not create or bind R2. The Worker uses the `nodejs_compat` flag so PDF generation and the session HMAC can run.
 
 The PDF is an A4 certificate: black header, yellow rule, the logo, the company name, the result, the recorded tests, the signage check and photos, the signature, and a footer with the page number.
 

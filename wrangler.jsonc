@@ -11,13 +11,9 @@
     "binding": "ASSETS",
     "run_worker_first": ["/*", "!/_next/static/*", "!/*/_next/static/*"]
   },
-  // Mock certificates (and the note copy) land here so they can be opened after save.
-  // Live mode uploads the PDF straight to ServiceM8 and does not write this bucket.
-  // Create it once: npx wrangler r2 bucket create infinity-testing-app-sheets
-  "r2_buckets": [
-    {
-      "binding": "SHEETS",
-      "bucket_name": "infinity-testing-app-sheets"
-    }
-  ]
+  // Live mode uploads the PDF straight to ServiceM8 and does not need R2.
+  // SHEETS is optional. Add it back only if the account has R2 enabled:
+  //   "r2_buckets": [{ "binding": "SHEETS", "bucket_name": "infinity-testing-app-sheets" }]
+  // Then: npx wrangler r2 bucket create infinity-testing-app-sheets
+  // and npm run deploy:r2
 }
