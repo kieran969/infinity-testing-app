@@ -22,7 +22,7 @@ type Data = {
   audit: Audit[];
   notifications: Note[];
   staff: { id: string; name: string; role: string; timesheet: boolean; devices: number }[];
-  flags: { leaveSm8Block: string; sms: string; push: string };
+  flags: { leaveSm8Block: string; sms: { enabled: boolean; flag: string; missing: string[] }; push: string };
 };
 const LABEL: Record<string, string> = { sick: "Sick", annual: "Annual", personal: "Personal/Carer's", unpaid: "Unpaid" };
 const fmt = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
@@ -185,7 +185,7 @@ export default function AdminPage() {
         {tab === "log" && (
           <>
             <h2 className="font-bold text-lg mt-4">Status</h2>
-            <p className="text-sm">Push: <b>{data?.flags.push}</b> · SMS fallback: <b>{data?.flags.sms}</b> · ServiceM8 leave block: <b>{data?.flags.leaveSm8Block}</b></p>
+            <p className="text-sm">Push: <b>{data?.flags.push}</b> · SMS fallback: <b>{data?.flags.sms.enabled ? "on" : `off${data?.flags.sms.missing.length ? ` (needs ${data.flags.sms.missing.join(", ")})` : ""}`}</b> · ServiceM8 leave block: <b>{data?.flags.leaveSm8Block}</b></p>
             <div className="mt-2 text-sm">
               {data?.staff.filter((s) => s.timesheet).map((s) => <p key={s.id}>{s.name}: {s.devices ? `${s.devices} phone(s) with notifications` : <span className="text-danger font-bold">no notifications yet</span>}</p>)}
             </div>
@@ -216,7 +216,8 @@ function LeaveCard({ l, name, children }: { l: Leave; name: string; children?: R
   const [show, setShow] = useState(false);
   let writes: { method: string; path: string; body: unknown }[] = [];
   try {
-    writes = l.sm8Payload ? JSON.parse(l.sm8Payload) : [];
+    const saved = l.sm8Payload ? JSON.parse(l.sm8Payload) : null;
+    writes = Array.isArray(saved) ? saved : saved?.writes || [];
   } catch {
     writes = [];
   }

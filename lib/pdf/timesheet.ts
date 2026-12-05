@@ -75,7 +75,18 @@ export async function renderTimesheetWeek(monday: string, rows: WeekRow[], when 
     y -= rowH;
   }
   y -= 4;
-  t("Hours exclude breaks. Leave: full working day = standard day hours; weekends and WA public holidays (PH) count 0. Flags: late in/out = time typed after a reminder; edited = changed by the office (see audit trail); offline = sent later from the phone queue; no GPS = location not shared.", M, Math.max(y, 40), 7, font, muted);
+  const foot = "Hours exclude breaks. Leave: a full working day = standard day hours; weekends and WA public holidays (PH) count 0. Flags: late in/out = time typed after a reminder; edited = changed by the office (see audit trail); offline = sent later from the phone queue; no GPS = location not shared.";
+  let fy = Math.max(y, 50);
+  let lineText = "";
+  for (const word of foot.split(" ")) {
+    const next = lineText ? `${lineText} ${word}` : word;
+    if (font.widthOfTextAtSize(next, 7) > W - M * 2) {
+      t(lineText, M, fy, 7, font, muted);
+      fy -= 9;
+      lineText = word;
+    } else lineText = next;
+  }
+  if (lineText) t(lineText, M, fy, 7, font, muted);
 
   // Detail pages: GPS links and notes per entry
   page = doc.addPage([W, H]);

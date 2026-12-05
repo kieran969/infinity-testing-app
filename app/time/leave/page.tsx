@@ -83,7 +83,7 @@ export default function LeavePage() {
           <p className="font-bold">Type <span className="text-danger">*</span></p>
           <div className={`grid grid-cols-2 gap-2 mt-1 ${errors.type ? "p-1 border-2 border-danger bg-red-50" : ""}`}>
             {TYPES.map((t) => (
-              <button key={t.key} type="button" className={`tap font-bold border-2 border-ink ${type === t.key ? (t.key === "sick" ? "bg-danger text-white" : "bg-ink text-white") : "bg-white"}`} onClick={() => setType(t.key)} data-testid={`type-${t.key}`}>
+              <button key={t.key} type="button" className={`tap font-bold border-2 border-ink ${type === t.key ? (t.key === "sick" ? "bg-danger text-white" : "bg-ink text-white") : "bg-white"}`} onClick={() => { setType(t.key); setErrors((x) => ({ ...x, type: "", note: "", certificate: "" })); }} data-testid={`type-${t.key}`}>
                 {t.label}
               </button>
             ))}
@@ -94,12 +94,12 @@ export default function LeavePage() {
         <div className="grid grid-cols-2 gap-3 mt-4">
           <label className="block font-bold">
             First day <span className="text-danger">*</span>
-            <input type="date" className={box("startDay")} value={startDay} onChange={(e) => { setStartDay(e.target.value); if (endDay < e.target.value) setEndDay(e.target.value); }} data-testid="start-day" />
+            <input type="date" className={box("startDay")} value={startDay} onChange={(e) => { setStartDay(e.target.value); if (endDay < e.target.value) setEndDay(e.target.value); setErrors((x) => ({ ...x, startDay: "", endDay: "" })); }} data-testid="start-day" />
             {err("startDay")}
           </label>
           <label className="block font-bold">
             Last day <span className="text-danger">*</span>
-            <input type="date" className={box("endDay")} value={endDay} onChange={(e) => setEndDay(e.target.value)} data-testid="end-day" />
+            <input type="date" className={box("endDay")} value={endDay} onChange={(e) => { setEndDay(e.target.value); setErrors((x) => ({ ...x, endDay: "" })); }} data-testid="end-day" />
             {err("endDay")}
           </label>
         </div>
@@ -117,7 +117,7 @@ export default function LeavePage() {
         )}
         <label className="block mt-4 font-bold">
           Note {type === "personal" ? <span className="text-danger">*</span> : <span className="font-normal text-black/50">(optional)</span>}
-          <textarea className={box("note")} rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} data-testid="note" />
+          <textarea className={box("note")} rows={3} value={note} onChange={(e) => { setNote(e.target.value); setErrors((x) => ({ ...x, note: "" })); }} maxLength={500} data-testid="note" />
           {err("note")}
         </label>
         {type === "sick" && (

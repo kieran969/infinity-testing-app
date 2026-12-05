@@ -75,7 +75,7 @@ function LateForm() {
       {needStart && (
         <label className="block mt-4 font-bold">
           Start time <span className="text-danger">*</span>
-          <input type="time" className={box("start")} value={start} onChange={(e) => setStart(e.target.value)} data-testid="late-start" />
+          <input type="time" className={box("start")} value={start} onChange={(e) => { setStart(e.target.value); setErrors((x) => ({ ...x, start: "" })); }} data-testid="late-start" />
           {errors.start && <span className="block text-danger font-bold text-sm mt-1" role="alert">{errors.start}</span>}
         </label>
       )}
@@ -83,7 +83,7 @@ function LateForm() {
         <>
           <label className="block mt-4 font-bold">
             Finish time <span className="text-danger">*</span>
-            <input type="time" className={box("end")} value={end} onChange={(e) => setEnd(e.target.value)} data-testid="late-end" />
+            <input type="time" className={box("end")} value={end} onChange={(e) => { setEnd(e.target.value); setErrors((x) => ({ ...x, end: "" })); }} data-testid="late-end" />
             {errors.end && <span className="block text-danger font-bold text-sm mt-1" role="alert">{errors.end}</span>}
           </label>
           <label className="block mt-4 font-bold">

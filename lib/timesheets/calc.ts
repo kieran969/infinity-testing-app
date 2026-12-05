@@ -62,8 +62,8 @@ export function entryFlags(e: Entry): string[] {
   if (e.endLate) f.push("late out");
   if (e.edited) f.push("edited");
   if (e.startSource === "offline" || e.endSource === "offline") f.push("offline");
-  if (e.startAt && !e.startGps && e.startSource !== "office") f.push("no GPS in");
-  if (e.endAt && !e.endGps && e.endSource !== "office") f.push("no GPS out");
+  if (e.startAt && !e.startGps && (e.startSource === "app" || e.startSource === "offline")) f.push("no GPS in");
+  if (e.endAt && !e.endGps && (e.endSource === "app" || e.endSource === "offline")) f.push("no GPS out");
   if (e.startAt && !e.endAt) f.push("not checked out");
   return f;
 }
