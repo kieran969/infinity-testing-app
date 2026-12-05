@@ -4,6 +4,8 @@ import { useEffect } from "react";
 import { kvGet, kvSet, readQueue, writeQueue, type QueueItem } from "@/lib/client/db";
 import { GlobalAssistant } from "@/components/GlobalAssistant";
 import { InstallHint } from "./InstallHint";
+import { PushPrompt } from "./PushPrompt";
+import { flushTimeQueue } from "@/lib/client/time";
 
 async function flushQueue() {
   if (typeof navigator !== "undefined" && !navigator.onLine) return;
@@ -36,7 +38,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     }
     flushQueue();
-    const onOnline = () => flushQueue();
+    flushTimeQueue().catch(() => undefined);
+    const onOnline = () => {
+      flushQueue();
+      flushTimeQueue().catch(() => undefined);
+    };
     window.addEventListener("online", onOnline);
     return () => window.removeEventListener("online", onOnline);
   }, []);
@@ -44,6 +50,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <>
       <InstallHint />
+      <PushPrompt />
       {children}
       <GlobalAssistant />
     </>

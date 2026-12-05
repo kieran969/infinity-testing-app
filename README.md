@@ -62,6 +62,56 @@ npx wrangler secret put STAFF_ROSTER < /path/outside/repo/staff-roster.json
 
 Secret changes take effect straight away; phones pick up the new list next time they open a job while online. For a local preview, put `STAFF_ROSTER=[...]` on one line in `.dev.vars` (gitignored).
 
+## Timesheets and leave
+
+Staff sign in with their **own 6-digit PIN** and land on **Timesheet** (`/time`): Check in, optional breaks, Check out.
+Each check in/out records the time and the phone's GPS (lat/lng/accuracy). If location is denied or times out (10 s) it
+still saves, marked "no GPS". With no signal the tap is kept on the phone with its real time and sent when back online
+(marked "offline").
+
+- **Reminders** (Web Push): 7:00 and 18:00 Perth, Mon-Fri (cron `0 23 * * SUN-THU`, `0 10 * * MON-FRI` UTC). Anyone not
+  checked in / out gets "You haven't checked in - what time did you start?", which opens `/time/late`. Typed times are
+  flagged **entered late**. WA public holidays (2026-2027 list in `lib/timesheets/time.ts`; add 2028 when the WA
+  government publishes it) and anyone on leave (in the app or in ServiceM8 availability) are skipped.
+  iPhone: notifications only work from the Home Screen icon (iOS 16.4+); the app asks with a "Turn on reminders" banner.
+- **Leave** (`/time/leave`): Sick, Annual, Personal/Carer's, Unpaid; date range or part day; note; certificate photo for
+  sick. Sick is approved straight away and the admin gets a push. Others wait for the admin to approve/decline in
+  **Office** (`/admin`); the person gets a push with the decision.
+- **Office view** (`/admin`, admin PIN or the shared office PIN): week grid per person (hours/day, worked, leave,
+  total), flags (late, edited, offline, no GPS, not checked out), GPS map links, a read-only ServiceM8 cross-check
+  (nearest ServiceM8 clock on/off or recorded job check-in, flagged if > 30 min or > 1 km apart; the ServiceM8 API has
+  no GPS history), edits with a required reason (audit trail), leave approvals, notification log, CSV/PDF export.
+- **Export for automation**: `GET /api/admin/timesheets/weekly?week=YYYY-MM-DD&format=csv|pdf` with
+  `Authorization: Bearer $TIMESHEET_EXPORT_TOKEN` (any day of the week; Mon-Sun).
+
+Storage is one SQLite-backed Durable Object (`TimesheetStore`, binding `TIMESHEETS`). No D1.
+
+### Staff PINs (private)
+
+`STAFF_ACCOUNTS` (secret) is a JSON list like `config/staff-accounts.example.json` but with `pinHash` instead of `pin`
+(HMAC-SHA256 with the `PIN_PEPPER` secret). Make it from a private staff list and a ServiceM8 `staff.json` export:
+
+```bash
+node scripts/make-staff-accounts.mjs --staff <private>/timesheet-staff.json --sm8 <private>/sm8-staff.json \
+  --pepper <private>/pin-pepper --out <private>/staff-accounts.json --pins <private>/staff-pins.txt --keep
+npx wrangler secret put STAFF_ACCOUNTS < <private>/staff-accounts.json
+```
+
+Never commit those files. Changing a person's PIN logs out their old phone. The shared `APP_PIN` still works as an
+office/admin login. Logins last 180 days on the phone. 8 wrong PINs in 15 minutes locks that address for 15 minutes.
+
+### Secrets and flags
+
+| Name | What |
+| --- | --- |
+| `STAFF_ACCOUNTS`, `PIN_PEPPER` | personal PIN logins (secrets) |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (optional) | Web Push (secrets; raw P-256 keys, base64url) |
+| `TIMESHEET_EXPORT_TOKEN` | bearer token for the weekly export (secret) |
+| `LEAVE_SM8_BLOCK` | `off` (default) / `availability` / `jobactivity`: block approved leave in ServiceM8. `jobactivity` also needs `LEAVE_SM8_JOB_UUID` (a "Staff leave" job). The exact writes are shown on each leave card. |
+| `SMS_FALLBACK`, `GHL_API_KEY`, `GHL_LOCATION_ID`, `GHL_FROM_NUMBER` | SMS when a person has no push device, via GoHighLevel. Off by default. |
+| `LEAVE_DAY_HOURS` | hours in a full leave day (default 7.6) |
+| `APP_ORIGIN` | link base in notifications (default the workers.dev URL) |
+
 ## Run it locally (mock mode)
 
 Mock mode is the default when no ServiceM8 credential is set. It serves three fictional open jobs, sample nameplates and a fixed vision response so the whole flow runs without a key.

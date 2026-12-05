@@ -3,7 +3,8 @@
   "name": "infinity-testing-app",
   "compatibility_date": "2026-12-05",
   "compatibility_flags": ["nodejs_compat"],
-  "main": "vinext/server/fetch-handler",
+  // worker/index.ts = vinext app + TimesheetStore Durable Object + reminder cron.
+  "main": "./worker/index.ts",
   "assets": {
     "directory": "dist/client",
     "html_handling": "none",
@@ -16,4 +17,11 @@
   //   "r2_buckets": [{ "binding": "SHEETS", "bucket_name": "infinity-testing-app-sheets" }]
   // Then: npx wrangler r2 bucket create infinity-testing-app-sheets
   // and npm run deploy:r2
+  // Timesheets, leave and push subscriptions: one SQLite-backed Durable Object (no D1 needed).
+  "durable_objects": { "bindings": [{ "name": "TIMESHEETS", "class_name": "TimesheetStore" }] },
+  "migrations": [{ "tag": "v1-timesheets", "new_sqlite_classes": ["TimesheetStore"] }],
+  // Reminders (UTC): 07:00 Perth Mon-Fri and 18:00 Perth Mon-Fri.
+  "triggers": { "crons": ["0 23 * * SUN-THU", "0 10 * * MON-FRI"] },
+  // Flags. Secrets (STAFF_ACCOUNTS, PIN_PEPPER, VAPID_*, TIMESHEET_EXPORT_TOKEN, GHL_*) are set with wrangler secret put.
+  "vars": { "LEAVE_SM8_BLOCK": "off", "SMS_FALLBACK": "off", "LEAVE_DAY_HOURS": "7.6" }
 }

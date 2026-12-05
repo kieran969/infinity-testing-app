@@ -1,0 +1,28 @@
+/**
+ * Worker entry: the vinext app plus the timesheet Durable Object and the reminder cron.
+ * Crons are UTC. Perth is UTC+8 all year: 23:00 UTC Sun–Thu = 7:00 Mon–Fri, 10:00 UTC Mon–Fri = 18:00 Mon–Fri.
+ */
+import app from "vinext/server/fetch-handler";
+import { runReminders } from "../lib/timesheets/flow";
+import { PERTH_OFFSET_MS } from "../lib/timesheets/time";
+
+export { TimesheetStore } from "../lib/timesheets/do";
+
+type Ctx = { waitUntil(p: Promise<unknown>): void };
+type Controller = { scheduledTime: number; cron: string };
+
+export default {
+  fetch(request: Request, env: unknown, ctx: Ctx) {
+    return (app as { fetch(r: Request, e: unknown, c: Ctx): Promise<Response> }).fetch(request, env, ctx);
+  },
+  async scheduled(controller: Controller, _env: unknown, ctx: Ctx) {
+    const perthHour = new Date(controller.scheduledTime + PERTH_OFFSET_MS).getUTCHours();
+    const kind = perthHour < 12 ? "in" : "out";
+    ctx.waitUntil(
+      runReminders(kind, new Date(controller.scheduledTime)).then(
+        (r) => console.log(JSON.stringify({ reminders: r.kind, day: r.day, skipped: r.skipped, sent: r.sent.length })),
+        (e) => console.error("reminders failed", e),
+      ),
+    );
+  },
+};

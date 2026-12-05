@@ -1,0 +1,6 @@
+[
+  { "id": "sam-example", "name": "Sam Example", "role": "staff", "timesheet": true, "mobile": "0400 000 001", "sm8Uuid": "mock-staff-sam", "pin": "111111" },
+  { "id": "alex-sample", "name": "Alex Sample", "role": "staff", "timesheet": true, "mobile": "0400 000 002", "sm8Uuid": "mock-staff-alex", "pin": "222222" },
+  { "id": "jo-tester", "name": "Jo Tester", "role": "staff", "timesheet": true, "mobile": "", "sm8Uuid": "mock-staff-jo", "pin": "333333" },
+  { "id": "kim-admin", "name": "Kim Admin", "role": "admin", "timesheet": false, "mobile": "0400 000 009", "sm8Uuid": "mock-staff-kim", "pin": "999999" }
+]
