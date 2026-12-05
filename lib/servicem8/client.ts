@@ -304,3 +304,15 @@ export async function getJobContact(jobUuid: string): Promise<JobContact | null>
     type: asText(row.type),
   };
 }
+
+/** Staff uuids with Staff Leave in ServiceM8 on a Perth day (read-only, availability.json). Mock: none. */
+export async function staffLeaveOn(day: string): Promise<string[]> {
+  if (serviceMode() === "mock") return [];
+  const res = await sm8(`availability.json?%24filter=${encodeURIComponent(`active eq '1'`)}`);
+  if (!res.ok) return [];
+  const rows = (await res.json()) as Record<string, unknown>[];
+  return rows
+    .filter((r) => asText(r.regarding_object) === "staff" && /^staff-/.test(asText(r.availability_type)))
+    .filter((r) => asText(r.start_timestamp).slice(0, 10) <= day && asText(r.end_timestamp).slice(0, 10) >= day)
+    .map((r) => asText(r.regarding_object_uuid));
+}
