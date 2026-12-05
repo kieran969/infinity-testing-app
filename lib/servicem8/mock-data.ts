@@ -65,6 +65,15 @@ export const MOCK_JOBS: JobRecord[] = [
     companyUuid: "co-pfm",
     purchaseOrder: "JOB-0870001",
   },
+  {
+    uuid: "job-10520",
+    jobNumber: "10520",
+    status: "Work Order",
+    address: "6 Wattle Way, Coogee WA 6166",
+    description: "WARRANTY: GoodWe GW5000-NS showing F23 isolation fault, no generation since Monday. Installed by Infinity (job 9120).",
+    companyName: "Sample: Wattle Way Residence",
+    companyUuid: "co-wattle",
+  },
 ];
 
 export const MOCK_NOTES: Record<string, NoteRecord[]> = {

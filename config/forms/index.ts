@@ -11,6 +11,7 @@ import { solarTestingDefinitions } from "./solar-testing";
 import { nocEsc } from "./noc-esc";
 import { programmedTake5 } from "./take5-pfm";
 import { solarInstallTake5 } from "./take5-solar";
+import { warrantyClaim } from "./warranty-claim";
 
 const commissioning = (templatesJson as TemplateDef[]).filter((t) => ["solar", "battery", "solar-battery"].includes(t.id));
 
@@ -20,6 +21,7 @@ export const FORMS: FormDefinition[] = [
   ...solarReportDefinitions(commissioning),
   ...solarTestingDefinitions(commissioning),
   nocEsc,
+  warrantyClaim,
 ];
 
 export type { FormDefinition, FormJob } from "./registry-types";

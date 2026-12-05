@@ -23,5 +23,5 @@
   // Reminders (UTC): 07:00 Perth Mon-Fri and 18:00 Perth Mon-Fri.
   "triggers": { "crons": ["0 23 * * SUN-THU", "0 10 * * MON-FRI"] },
   // Flags. Secrets (STAFF_ACCOUNTS, PIN_PEPPER, VAPID_*, TIMESHEET_EXPORT_TOKEN, GHL_*) are set with wrangler secret put.
-  "vars": { "LEAVE_SM8_BLOCK": "off", "SMS_FALLBACK": "off", "LEAVE_DAY_HOURS": "7.6" }
+  "vars": { "LEAVE_SM8_BLOCK": "availability", "SMS_FALLBACK": "off", "LEAVE_DAY_HOURS": "7.6" }
 }

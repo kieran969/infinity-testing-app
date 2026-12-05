@@ -7,6 +7,9 @@ export type JobRecord = {
   companyName: string;
   companyUuid?: string;
   purchaseOrder?: string;
+  /** Badge uuids (job.json `badges` is a JSON array string). */
+  badges?: string[];
+  categoryUuid?: string;
   active?: boolean;
   date?: string;
 };

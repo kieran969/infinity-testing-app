@@ -9,7 +9,7 @@ export async function withAdmin(request: Request, fn: (session: Session) => Prom
   return guarded(() => fn(assertAdmin(request)));
 }
 
-async function guarded(fn: () => Promise<Response>): Promise<Response> {
+export async function guarded(fn: () => Promise<Response>): Promise<Response> {
   try {
     return await fn();
   } catch (error) {

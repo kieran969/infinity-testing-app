@@ -3,6 +3,7 @@
  * Crons are UTC. Perth is UTC+8 all year: 23:00 UTC Sun–Thu = 7:00 Mon–Fri, 10:00 UTC Mon–Fri = 18:00 Mon–Fri.
  */
 import app from "vinext/server/fetch-handler";
+import { refreshPinOverrides } from "../lib/accounts";
 import { runReminders } from "../lib/timesheets/flow";
 import { PERTH_OFFSET_MS } from "../lib/timesheets/time";
 
@@ -12,7 +13,10 @@ type Ctx = { waitUntil(p: Promise<unknown>): void };
 type Controller = { scheduledTime: number; cron: string };
 
 export default {
-  fetch(request: Request, env: unknown, ctx: Ctx) {
+  async fetch(request: Request, env: unknown, ctx: Ctx) {
+    // PIN resets live in the Durable Object; load them (cached 30 s) before any session check.
+    const path = new URL(request.url).pathname;
+    if (!path.startsWith("/_next/static/") && !/\.(png|svg|ico|webmanifest|js|css|woff2?)$/.test(path)) await refreshPinOverrides();
     return (app as { fetch(r: Request, e: unknown, c: Ctx): Promise<Response> }).fetch(request, env, ctx);
   },
   async scheduled(controller: Controller, _env: unknown, ctx: Ctx) {

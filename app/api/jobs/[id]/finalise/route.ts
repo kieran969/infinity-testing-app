@@ -11,6 +11,7 @@ import { createJobNote, downloadAttachment, getJob, saveSheetToJob, uploadAttach
 import { buildEnoticePack, nocNote } from "@/lib/forms/enotice";
 import { renderEscDraft, renderLodgementPack } from "@/lib/pdf/noc";
 import type { FieldValue, SignageSectionState } from "@/lib/sheets/types";
+import { loadBrandTable, submitWarrantyClaim } from "@/lib/warranty/flow";
 
 /** Data plate photos for the report. Photos already on the job are fetched (at most 4, to stay inside the request budget). */
 async function platePhotosFor(photos: ReportPhoto[]): Promise<ReportPhoto[]> {
@@ -33,7 +34,7 @@ async function platePhotosFor(photos: ReportPhoto[]): Promise<ReportPhoto[]> {
 }
 
 export async function POST(request: Request, ctx: { params: Promise<{ id: string }> }) {
-  return withSession(request, async () => {
+  return withSession(request, async (session) => {
     const { id } = await ctx.params;
     const body = (await request.json()) as {
       templateId?: string;
@@ -47,6 +48,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     if (!template) return Response.json({ error: "Unknown template." }, { status: 400 });
     const values = body.values || {};
     const signage = body.signage || {};
+    if (template.id === "warranty-claim") await loadBrandTable();
     const issues = blockingIssues(issuesForDraft({ templateId: template.id, values, signage }, visionMode()));
     if (issues.length) {
       return Response.json({ error: "The sheet still has items to finish.", issues }, { status: 422 });
@@ -54,6 +56,23 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     const job = await getJob(id);
     if (!job) return Response.json({ error: "Job not found." }, { status: 404 });
     const form = getForm(template.id);
+    if (form && form.pdf === "warranty") {
+      // Warranty Claim: PDF + JSON, diary note, Warranty badge/category, claim record for the Warranty bot, office push.
+      const result = await submitWarrantyClaim(job, values, body.platePhotos || [], session.staffId);
+      return Response.json({
+        ok: true,
+        duplicate: result.duplicate,
+        claimId: result.record.id,
+        claimStatus: result.record.status,
+        eligibility: result.record.claim.eligibilityDetail?.summary,
+        filename: result.filename,
+        attachmentUuid: result.attachmentUuid,
+        noteUuid: result.noteUuid,
+        mode: result.mode,
+        formName: form.groupName,
+        ...(result.pdfBase64 ? { pdfBase64: result.pdfBase64 } : {}),
+      });
+    }
     if (form && form.pdf === "noc") {
       // NOC & ESC: ESC draft + eNotice lodgement pack (PDF + JSON), one diary note. Nothing is lodged with eNotice.
       const when = new Date();

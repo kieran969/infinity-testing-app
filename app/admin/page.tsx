@@ -83,6 +83,18 @@ export default function AdminPage() {
           ))}
         </div>
         {error && <p className="mt-3 border-2 border-danger bg-red-50 text-danger font-bold p-3">{error}</p>}
+        {data && (
+          <Link href="/admin/staff" className="mt-3 flex items-center justify-between bg-white border-2 border-ink p-3" data-testid="reminders-summary">
+            <span>
+              Reminders on: <b className={data.staff.filter((s) => s.timesheet && s.devices > 0).length < data.staff.filter((s) => s.timesheet).length ? "text-danger" : "text-ok"}>{data.staff.filter((s) => s.timesheet && s.devices > 0).length} of {data.staff.filter((s) => s.timesheet).length}</b>
+            </span>
+            <span className="font-bold underline">Staff & PINs ›</span>
+          </Link>
+        )}
+        <Link href="/admin/warranty" className="mt-2 flex items-center justify-between bg-white border-2 border-ink p-3" data-testid="warranty-link">
+          <span>Warranty claims</span>
+          <span className="font-bold underline">Warranty ›</span>
+        </Link>
 
         {tab === "week" && (
           <>
@@ -236,6 +248,11 @@ function LeaveCard({ l, name, children }: { l: Leave; name: string; children?: R
           ServiceM8: {l.sm8Status}{" "}
           {writes.length > 0 && <button type="button" className="underline" onClick={() => setShow(!show)}>{show ? "hide" : "show"} what it writes</button>}
         </p>
+      )}
+      {l.sm8Status && /fail/.test(l.sm8Status) && (
+        <button type="button" className="mt-1 underline font-bold text-danger" onClick={async () => { const r = await postJson(`/api/admin/leave/${l.id}`, { decision: "resync" }); alert(r.ok ? `ServiceM8: ${(r.data as { leave?: { sm8Status?: string } }).leave?.sm8Status}` : r.data.error || "Failed"); location.reload(); }}>
+          Retry ServiceM8
+        </button>
       )}
       {show && <pre className="text-[10px] bg-black/5 p-2 mt-1 overflow-x-auto">{JSON.stringify(writes, null, 1)}</pre>}
       {children}

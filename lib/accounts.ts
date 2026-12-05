@@ -47,13 +47,50 @@ export function parseAccounts(raw: string): Account[] {
   }
 }
 
-let cache: { raw: string; accounts: Account[] } | null = null;
+let cache: { raw: string; version: number; accounts: Account[] } | null = null;
+
+/** PIN resets made in the Office view live in the timesheet Durable Object and win over STAFF_ACCOUNTS. */
+let overrides = new Map<string, string>();
+let overridesVersion = 0;
+let overridesAt = 0;
+
+export function setPinOverrides(rows: { staffId: string; pinHash: string }[]): void {
+  overrides = new Map(rows.map((r) => [r.staffId, r.pinHash]));
+  overridesVersion++;
+  overridesAt = Date.now();
+}
+
+/** Re-read PIN resets (every 30 s per Worker instance, or now with force). Never throws. */
+export async function refreshPinOverrides(force = false): Promise<void> {
+  if (!force && overridesAt && Date.now() - overridesAt < 30_000) return;
+  try {
+    const { ts } = await import("./timesheets/store");
+    setPinOverrides(await ts("pinOverrides"));
+  } catch {
+    overridesAt = Date.now(); // store unavailable: keep what we have, try again later
+  }
+}
 
 export function accounts(): Account[] {
-  const raw = readEnv("STAFF_ACCOUNTS");
-  if (!raw) return serviceMode() === "mock" ? parseAccounts(JSON.stringify(example)) : [];
-  if (cache?.raw !== raw) cache = { raw, accounts: parseAccounts(raw) };
+  const raw = readEnv("STAFF_ACCOUNTS") || (serviceMode() === "mock" ? JSON.stringify(example) : "");
+  if (!raw) return [];
+  if (cache?.raw !== raw || cache.version !== overridesVersion) {
+    cache = { raw, version: overridesVersion, accounts: parseAccounts(raw).map((a) => (overrides.has(a.id) ? { ...a, pinHash: overrides.get(a.id)! } : a)) };
+  }
   return cache.accounts;
+}
+
+const WEAK = (p: string) => /^(\d)\1+$/.test(p) || "01234567890".includes(p) || "98765432109".includes(p);
+
+/** A fresh random 6-digit PIN that no other account uses. */
+export function newPin(): string {
+  const hashes = new Set(accounts().map((a) => a.pinHash));
+  for (;;) {
+    const n = crypto.getRandomValues(new Uint32Array(1))[0];
+    if (n >= 4_294_000_000) continue; // keep it uniform
+    const p = String(n % 1_000_000).padStart(6, "0");
+    if (!WEAK(p) && !hashes.has(hashPin(p))) return p;
+  }
 }
 
 export function accountById(id: string): Account | undefined {

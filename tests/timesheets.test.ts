@@ -320,3 +320,155 @@ describe("SMS fallback is off", () => {
     expect(toE164Au("0400 000 001")).toBe("+61400000001");
   });
 });
+
+describe("Staff & PINs", () => {
+  it("a reset stores the new PIN hashed, the old PIN and old phone stop working, status shows sign-in", async () => {
+    const { refreshPinOverrides, accountForPin: forPin } = await import("@/lib/accounts");
+    const { POST: resetPOST } = await import("@/app/api/admin/staff/[id]/pin/route");
+    const { GET: staffGET } = await import("@/app/api/admin/staff/route");
+    const { GET: syncGET } = await import("@/app/api/admin/staff/pin-sync/route");
+    await refreshPinOverrides(true);
+    const login = await authPOST(new Request("http://x/api/auth", { method: "POST", headers: { "cf-connecting-ip": "5.5.5.5" }, body: JSON.stringify({ pin: "111111" }) }));
+    expect(login.status).toBe(200);
+    const samCookie = `${cookieName()}=${sessionCookie(accountById("sam-example")!)}`;
+    expect(sessionFrom(samCookie)?.staffId).toBe("sam-example");
+    const admin = { headers: { cookie: `${cookieName()}=${sessionCookie(accountById("kim-admin")!)}` } };
+    let st = (await (await staffGET(new Request("http://x/api/admin/staff", admin))).json()) as { staff: { id: string; signedIn: boolean }[]; remindersOn: number; timesheetStaff: number };
+    expect(st.staff.find((s) => s.id === "sam-example")!.signedIn).toBe(true);
+    expect(st.timesheetStaff).toBe(3);
+    // staff can't reset
+    expect((await resetPOST(new Request("http://x", { method: "POST", headers: { cookie: samCookie } }), { params: Promise.resolve({ id: "alex-sample" }) })).status).toBe(403);
+    nowMs += 60_000;
+    const r = await resetPOST(new Request("http://x", { method: "POST", ...admin }), { params: Promise.resolve({ id: "sam-example" }) });
+    const body = (await r.json()) as { pin: string; mobile: string; sms: string };
+    expect(r.status).toBe(200);
+    expect(body.pin).toMatch(/^\d{6}$/);
+    expect(body.mobile).toBe("+61400000001");
+    expect(body.sms).toBe(`Your Infinity App PIN is ${body.pin} – open https://infinity-testing-app.kieran-88b.workers.dev, add to Home Screen, sign in and tap Turn on reminders`);
+    expect(JSON.stringify(core.pinOverrides())).not.toContain(body.pin);
+    expect(forPin("111111")).toBeUndefined();
+    expect(forPin(body.pin)?.id).toBe("sam-example");
+    expect(sessionFrom(samCookie)).toBeNull();
+    st = (await (await staffGET(new Request("http://x/api/admin/staff", admin))).json()) as typeof st;
+    expect(st.staff.find((s) => s.id === "sam-example")!.signedIn).toBe(false);
+    expect(core.auditFor("2000-01-01", "2100-01-01").some((a) => a.entity === "pin" && a.action === "reset")).toBe(true);
+    // pin-sync gives ciphertext only (none without a sync key) and needs auth
+    expect((await syncGET(new Request("http://x/api/admin/staff/pin-sync"))).status).toBe(401);
+    expect(((await (await syncGET(new Request("http://x/api/admin/staff/pin-sync", admin))).json()) as { resets: unknown[] }).resets).toEqual([]);
+    const { setPinOverrides } = await import("@/lib/accounts");
+    setPinOverrides([]);
+  });
+
+  it("encrypts the new PIN for the box when a sync key is set", async () => {
+    const { generateKeyPairSync, privateDecrypt, constants } = await import("crypto");
+    const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    process.env.PIN_SYNC_PUBLIC_KEY = publicKey.export({ type: "spki", format: "der" }).toString("base64");
+    const { encryptForSync, maskMobile } = await import("@/lib/pins/sync");
+    const c = (await encryptForSync({ pin: "123456" }))!;
+    delete process.env.PIN_SYNC_PUBLIC_KEY;
+    expect(c).not.toContain("123456");
+    expect(JSON.parse(privateDecrypt({ key: privateKey, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" }, Buffer.from(c, "base64")).toString()).pin).toBe("123456");
+    expect(maskMobile("0400 000 001")).toBe("04xx xxx 001");
+  });
+});
+
+describe("ServiceM8 leave block ON (availability) against a mocked ServiceM8", () => {
+  type Call = { method: string; url: string; body?: Record<string, unknown> };
+  let calls: Call[];
+  let records: Map<string, Record<string, unknown>>;
+  const realFetch = globalThis.fetch;
+  beforeEach(() => {
+    calls = [];
+    records = new Map();
+    process.env.SERVICEM8_API_KEY = "fake-key-for-test";
+    process.env.SERVICEM8_API_BASE = "https://sm8.mock.invalid/api_1.0";
+    process.env.LEAVE_SM8_BLOCK = "availability";
+    process.env.STAFF_ACCOUNTS = JSON.stringify([
+      { id: "sam-example", name: "Sam Example", role: "staff", timesheet: true, mobile: "", sm8Uuid: "11111111-1111-4111-8111-111111111111", pin: "111111" },
+      { id: "kim-admin", name: "Kim Admin", role: "admin", timesheet: false, mobile: "", sm8Uuid: "", pin: "999999" },
+    ]);
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method || "GET";
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      calls.push({ method, url, body });
+      if (!url.startsWith("https://sm8.mock.invalid/")) return new Response("{}", { status: 200 }); // push etc.
+      const m = url.match(/availability\/([0-9a-f-]{36})\.json$/);
+      if (m && method === "GET") return records.has(m[1]) ? Response.json(records.get(m[1])) : new Response("{}", { status: 404 });
+      if (m && method === "POST") {
+        records.set(m[1], { ...records.get(m[1]), ...body, active: String(body.active) });
+        return Response.json({ errorCode: 0 });
+      }
+      if (url.endsWith("/availability.json") && method === "POST") {
+        if (records.has(body.uuid)) return new Response("dup", { status: 400 });
+        records.set(body.uuid, { ...body, active: String(body.active) });
+        return new Response("{}", { status: 200, headers: { "x-record-uuid": body.uuid } });
+      }
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch;
+  });
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    delete process.env.SERVICEM8_API_KEY;
+    delete process.env.SERVICEM8_API_BASE;
+    delete process.env.LEAVE_SM8_BLOCK;
+  });
+  const sm8 = () => calls.filter((c) => c.url.startsWith("https://sm8.mock.invalid/"));
+
+  it("sick leave writes one staff-leave entry straight away in the same format as existing leave", async () => {
+    const { leave } = await submitLeave(accountById("sam-example")!, { type: "sick", startDay: "2026-12-02", endDay: "2026-12-03" });
+    expect(leave.sm8Status).toBe("blocked");
+    const posts = sm8().filter((c) => c.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(posts[0].url).toBe("https://sm8.mock.invalid/api_1.0/availability.json");
+    expect(posts[0].body).toEqual({
+      uuid: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/),
+      active: 1,
+      regarding_object: "staff",
+      regarding_object_uuid: "11111111-1111-4111-8111-111111111111",
+      name: `Sick leave (Infinity App #${leave.id})`,
+      availability_type: "staff-annual-leave",
+      start_timestamp: "2026-12-02 00:00:00",
+      end_timestamp: "2026-12-03 23:59:59",
+    });
+  });
+
+  it("pending leave writes nothing; approval writes once; retries never duplicate", async () => {
+    const { leave } = await submitLeave(accountById("sam-example")!, { type: "annual", startDay: "2026-12-14", endDay: "2026-12-18" });
+    expect(sm8()).toHaveLength(0);
+    const ok = await decide("Kim", leave.id, "approved");
+    expect(ok.sm8Status).toBe("blocked");
+    expect(records.size).toBe(1);
+    const { resyncSm8 } = await import("@/lib/timesheets/flow");
+    const n = sm8().length;
+    await resyncSm8(leave.id); // already blocked: no ServiceM8 calls at all
+    expect(sm8().length).toBe(n);
+    // Even if our record of it were lost, the fixed uuid is found and not re-created
+    core.setLeaveSm8(leave.id, "failed 500 after 0 of 1", { status: "failed", mode: "availability", writes: [], created: [] });
+    await resyncSm8(leave.id);
+    expect(records.size).toBe(1);
+    expect(sm8().filter((c) => c.method === "POST" && c.url.endsWith("/availability.json"))).toHaveLength(1);
+    expect(core.leave(leave.id)!.sm8Status).toBe("blocked");
+  });
+
+  it("declined leave writes nothing", async () => {
+    const { leave } = await submitLeave(accountById("sam-example")!, { type: "unpaid", startDay: "2026-12-14", endDay: "2026-12-14" });
+    await decide("Kim", leave.id, "declined", "Too busy");
+    expect(sm8()).toHaveLength(0);
+  });
+
+  it("cancelling after approval sets the entry active:0 (and repeating is harmless)", async () => {
+    const { leave } = await submitLeave(accountById("sam-example")!, { type: "sick", startDay: "2026-12-02", endDay: "2026-12-02", partDay: true, hours: 3 });
+    const uuid = [...records.keys()][0];
+    expect(records.get(uuid)).toMatchObject({ start_timestamp: "2026-12-02 07:00:00", end_timestamp: "2026-12-02 10:00:00" });
+    const c = await cancel("Kim", true, leave.id, "came in after all");
+    expect(c.sm8Status).toBe("cancelled: undone (1 set active:0)");
+    expect(records.get(uuid)!.active).toBe("0");
+    const last = sm8().at(-1)!;
+    expect(last).toMatchObject({ method: "POST", url: `https://sm8.mock.invalid/api_1.0/availability/${uuid}.json`, body: { active: 0 } });
+    const { resyncSm8 } = await import("@/lib/timesheets/flow");
+    await resyncSm8(leave.id);
+    expect(records.get(uuid)!.active).toBe("0");
+    expect(records.size).toBe(1);
+  });
+});

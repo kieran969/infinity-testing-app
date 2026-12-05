@@ -81,6 +81,7 @@ export default function JobsPage() {
       <nav className="bg-white border-b border-black/10 px-3 py-2 flex gap-2 text-sm font-bold" data-testid="time-nav">
         <Link href="/time" className="flex-1 text-center py-2 bg-sun">⏱ Timesheet</Link>
         <Link href="/time/leave" className="flex-1 text-center py-2 border-2 border-ink">Leave</Link>
+        <Link href="/handbook" className="flex-1 text-center py-2 border-2 border-ink" data-testid="handbook-link">Handbook</Link>
         <Link href="/admin" className="flex-1 text-center py-2 border-2 border-ink">Office</Link>
       </nav>
       <main className="px-4 py-4 max-w-lg mx-auto pb-16">

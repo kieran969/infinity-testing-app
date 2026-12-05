@@ -18,6 +18,7 @@ import { applyDemoFill } from "@/lib/demo-fill";
 import { flattenFields, getForm, isFormTemplate, sectionsFor, signageFor, stringCountFrom } from "@/lib/sheets/load";
 import { blockingIssues, issuesById, issuesForDraft, requiredProgress } from "@/lib/sheets/validate";
 import type { FieldValue, SheetDraft } from "@/lib/sheets/types";
+import { setBrandOverrides, type BrandJson } from "@/config/warranty/brands";
 
 function scribble(): string {
   const canvas = document.createElement("canvas");
@@ -53,6 +54,28 @@ export default function SheetPage() {
   const pendingFocus = useRef<string | null>(null);
   const draftRef = useRef<SheetDraft | null>(null);
   draftRef.current = draft;
+
+  // Warranty Claim: the office's brand table (server-side override), cached on the phone for offline use.
+  const [brandsVersion, setBrandsVersion] = useState(0);
+  useEffect(() => {
+    if (!draft || draft.templateId !== "warranty-claim") return;
+    try {
+      const cached = localStorage.getItem("warranty-brands");
+      if (cached) setBrandOverrides(JSON.parse(cached) as BrandJson[]);
+    } catch {}
+    fetch("/api/warranty/brands")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { rows?: BrandJson[] } | null) => {
+        if (!d) return;
+        setBrandOverrides(d.rows || []);
+        try {
+          localStorage.setItem("warranty-brands", JSON.stringify(d.rows || []));
+        } catch {}
+        setBrandsVersion((v) => v + 1);
+      })
+      .catch(() => undefined);
+  }, [draft?.templateId]);
+  void brandsVersion;
 
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get("t") || undefined;
@@ -246,7 +269,7 @@ export default function SheetPage() {
       .filter((photo, i, list) => list.findIndex((o) => o.attachmentId === photo.attachmentId) === i);
     type PlatePhoto = { label: string; caption?: string; dataUrl?: string; attachmentId?: string };
     const platePhotos: PlatePhoto[] | undefined =
-      form?.pdf === "report"
+      form?.pdf === "report" || form?.pdf === "warranty"
         ? (((draftPlates) => (draftPlates.length ? draftPlates : scanned))([...Object.entries(sheet.plates || {}).flatMap(([slot, state]) =>
             (state.photos || [])
               .filter((photo) => photo.dataUrl?.startsWith("data:image/") || photo.attachmentId)
@@ -391,6 +414,17 @@ export default function SheetPage() {
         </h1>
         {section?.mandatory && <p className="mt-1 text-xs font-bold bg-ink text-sun inline-block px-2 py-1">MANDATORY · {section.standard}</p>}
         {section?.summary && <p className="mt-2 text-sm">{section.summary}</p>}
+        {section &&
+          (getForm(draft.templateId)?.banners?.(draft.values, section.id) || []).map((b, i) => (
+            <div
+              key={`${b.title}-${i}`}
+              data-testid="form-banner"
+              className={`mt-3 border-l-4 px-3 py-2 text-sm ${b.tone === "ok" ? "border-ok bg-green-50" : b.tone === "danger" ? "border-danger bg-red-50 text-danger" : "border-amber-500 bg-amber-50"}`}
+            >
+              <p className="font-bold">{b.title}</p>
+              {b.text !== b.title && <p className="mt-1 text-ink">{b.text}</p>}
+            </div>
+          ))}
         {scan.status === "reading" && <ScanBanner scan={scan} jobId={params.id} />}
         {!showErrors && blocked.length > 0 && (
           <p className="mt-3 text-sm font-bold">{progress.total - progress.done} required still to record or confirm.</p>

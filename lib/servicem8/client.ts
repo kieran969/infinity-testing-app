@@ -19,7 +19,7 @@ function authHeaders(): Record<string, string> {
   throw new Error("No ServiceM8 credential. Set SERVICEM8_API_KEY or SERVICEM8_ACCESS_TOKEN, or use mock mode.");
 }
 
-async function sm8(pathAndQuery: string, init: FetchInit = {}): Promise<Response> {
+export async function sm8(pathAndQuery: string, init: FetchInit = {}): Promise<Response> {
   const headers = { ...authHeaders(), ...(init.headers || {}) };
   return fetch(`${apiBase()}/${pathAndQuery.replace(/^\//, "")}`, { ...init, headers });
 }
@@ -38,7 +38,22 @@ export function mapJob(raw: Record<string, unknown>, companyName = ""): JobRecor
     companyName: companyName || asText(raw.company_name || raw.billing_contact),
     companyUuid: asText(raw.company_uuid) || undefined,
     purchaseOrder: asText(raw.purchase_order_number).trim() || undefined,
+    badges: parseBadges(raw.badges),
+    categoryUuid: asText(raw.category_uuid) || undefined,
   };
+}
+
+/** job.json `badges` is a JSON array string of badge uuids ("" or "[]" when none). */
+export function parseBadges(raw: unknown): string[] | undefined {
+  if (Array.isArray(raw)) return raw.map(String);
+  const t = asText(raw).trim();
+  if (!t) return undefined;
+  try {
+    const list = JSON.parse(t);
+    return Array.isArray(list) ? list.map(String) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 const INDEX_TTL_MS = 5 * 60 * 1000;
@@ -195,6 +210,10 @@ export async function listAttachments(jobUuid: string): Promise<AttachmentRecord
 
 export async function downloadAttachment(uuid: string): Promise<DownloadedFile> {
   if (serviceMode() === "mock") {
+    if (uuid.startsWith("mock-")) {
+      const saved = await getSheetObject(uuid.slice(5));
+      if (saved) return { bytes: saved.bytes, contentType: saved.contentType, name: uuid.slice(5) };
+    }
     const name = attachmentFile(uuid);
     if (!name) throw new Error("Sample attachment not found.");
     const bytes = await loadPublicFile(`/samples/${name}`);
