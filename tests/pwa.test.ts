@@ -6,8 +6,8 @@ describe("installable PWA", () => {
   const worker = readFileSync("public/sw.js", "utf8");
 
   it("names the app and uses the Infinity colours in standalone mode", () => {
-    expect(manifest.name).toContain("Infinity Electrical Solar");
-    expect(manifest.short_name).toBe("Infinity Test");
+    expect(manifest.name).toBe("Infinity App");
+    expect(manifest.short_name).toBe("Infinity App");
     expect(manifest.display).toBe("standalone");
     expect(manifest.background_color).toBe("#121212");
     expect(manifest.theme_color).toBe("#121212");

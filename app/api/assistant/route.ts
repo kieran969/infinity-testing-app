@@ -9,13 +9,13 @@ export async function POST(request: Request) {
       return Response.json({ error: "Too many questions. Wait a few minutes and try again." }, { status: 429 });
     }
     const body = (await request.json()) as AssistantRequest;
-    if (!body?.templateId || !body.intent) {
+    if (!body?.intent) {
       return Response.json({ error: "Say what you want checked." }, { status: 400 });
     }
     try {
       const result = await runAssistant({
         intent: body.intent,
-        templateId: body.templateId,
+        templateId: body.templateId || undefined,
         sectionId: body.sectionId,
         values: body.values || {},
         job: body.job,

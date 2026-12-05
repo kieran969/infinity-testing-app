@@ -1,6 +1,31 @@
-# Infinity Electrical Solar — commissioning sheets
+# Infinity App
 
-Mobile-first sheets for Infinity electricians in Perth. On site, you pick an open ServiceM8 job, photograph the data plates, confirm the prefilled test sheet, and save. That one action builds the PDF, attaches it to the job, and posts a short result note.
+Infinity Electrical & Solar's field documents app (worker `infinity-testing-app`, https://infinity-testing-app.kieran-88b.workers.dev). Mobile-first, for Infinity electricians in Perth. Search a ServiceM8 job (job number, work order / PO, client or address), pick a form, fill it in, and save. That one action builds the PDF, attaches it to the job, and posts a diary note. Saves made offline are queued on the phone and upload when signal returns.
+
+Forms in the app:
+
+| Form | What it is | PDF name |
+| --- | --- | --- |
+| Programmed Take 5 | Programmed FM / Loc8 safety self assessment (IES-T5-01). Picked by default on Loc8 / Programmed jobs. | `TAKE5_JOB-<Loc8>_WO<works order>_V<visit>_<date>.pdf` |
+| Solar Install Take 5 | Pre-start safety assessment for installs (IES-T5-02). | `SOLAR_TAKE5_<job>_DAY<n>_<date>.pdf` |
+| Solar Test & Report | Client-facing report: data plates prefill, commissioning tests, photo gallery, result, recommendations, signature. | `Infinity-Solar-Test-Report-<job>-<date>.pdf` |
+| Solar Testing sheet | The original commissioning sheet, unchanged. | `Infinity-Commissioning-<job>-<variant>-<date>.pdf` |
+
+The floating **AI** button is on every screen. It knows the current job, form and equipment, and answers signage questions from `config/knowledge/signage-reference.json` (the same list the sticker photo check uses).
+
+## Adding a form
+
+Forms are a registry. Every form is one definition file rendered by the shared job page, sheet page, field controls, validation, PDF renderers, save and offline queue. No new pages are needed.
+
+1. Create `config/forms/<my-form>.ts` and export a `FormDefinition` (see `config/forms/registry-types.ts`):
+   - `template`: `id`, `name`, `kind: "form"`, `sectionIds`, and `form` (PDF title, subtitle, form code, header fields, proceed banner).
+   - `sections`: sections and fields. Field types: `text`, `textarea`, `number`, `date`, `time`, `select`, `choice` (button group), `multi` (tick list with Other), `passfail`, `signature`. Use `required`, `showIf: { field, in: [...] }` (`"*"` = any value), `badValues` (answer turns red and needs a note), `photoEvidence` (optional photo), `photoPrompt` (prompted photo, never blocks), `minOk` / `maxOk`. A section's `layout` (`details`, `checks`, `hazards`, `declaration`) sets how it prints. `config/forms/helpers.ts` has `yes()`, `hazardFields()` and `photosSection()`.
+   - `pdf`: `"take5"` (safety forms) or `"report"` (client report). `usesPlates` / `usesSignage` turn on the data plate step and the sticker check.
+   - `filename`, `matches` (recognises its saved PDFs so the job page can list them as done), `prefill(job)`, optional `suggest(job)` (default pick), `assistantContext`, `noteTitle`.
+2. Add it to `FORMS` in `config/forms/index.ts`. The picker shows it straight away, grouped by `group`.
+3. Add a test in `tests/forms.test.ts` (validation and a PDF render), then `npm test`.
+
+Rules a form gets for free: missing required items go red on save, a field with a bad answer needs a note, any hazard still High/Extreme after controls blocks "Safe to proceed", and "Safe to proceed: No" needs a reason.
 
 The sheet is aimed at solar PV and battery work in Western Australia: AS/NZS 3000 Section 8, AS/NZS 5033, AS/NZS 4777.1 and 4777.2, AS/NZS 5139, and the WA paperwork that follows (licence numbers, Notice of Completion, Electrical Safety Certificate). The how-to text on each check is guidance for a licensed electrician. The current standards and the manufacturer’s instructions take precedence.
 
@@ -51,7 +76,7 @@ You will also see an **Install on your phone** hint inside the app until you dis
 1. Open the site in Safari (not inside another app).
 2. Tap the **Share** button.
 3. Tap **Add to Home Screen**.
-4. Name it Infinity Test and tap **Add**.
+4. Name it Infinity App and tap **Add**.
 5. Open it from the icon. Use **Take photo** on a data plate or sticker. iOS opens the camera.
 6. Offline reload of pages you have not opened yet needs a service worker, which iPhone supports for home-screen apps on iOS 16.4 and later. Drafts already on the phone stay either way.
 
@@ -59,7 +84,7 @@ You will also see an **Install on your phone** hint inside the app until you dis
 
 1. Open the site in Chrome.
 2. Tap **Install app** in the yellow hint, or the browser menu, then **Install app** (sometimes **Add to Home screen**).
-3. Open Infinity Test from the icon. It runs standalone.
+3. Open Infinity App from the icon. It runs standalone.
 4. **Take photo** opens the camera. Drafts and a queued upload survive losing signal.
 
 Icons and colours are the Infinity mark on black, with the site yellow `#f8c321`. They live in `public/icons/` and `public/manifest.webmanifest`. Replace those PNGs if the logo changes, and keep `public/brand/logo.png` in sync. The header and the PDF both use that one logo file.

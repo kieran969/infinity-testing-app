@@ -15,7 +15,7 @@ export function Header({ title, back }: { title?: string; back?: string }) {
           <img src="/brand/logo.png" alt="" className="h-9 w-9" />
         )}
         <div className="leading-none min-w-0">
-          <div className="font-bold tracking-wide text-sm">INFINITY</div>
+          <div className="font-bold tracking-wide text-sm">INFINITY APP</div>
           <div className="text-[10px] tracking-[0.16em] text-sun mt-1">{title || "ELECTRICAL SOLAR"}</div>
         </div>
       </div>

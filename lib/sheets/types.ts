@@ -9,7 +9,22 @@ export type Guidance = {
   clause: string;
 };
 
-export type FieldType = "text" | "textarea" | "number" | "passfail" | "select" | "signature" | "date";
+export type FieldType =
+  | "text"
+  | "textarea"
+  | "number"
+  | "passfail"
+  | "select"
+  | "signature"
+  | "date"
+  /** Button group, one of options (Yes / No, Low / Medium / High, Pass / N/A / Found works). */
+  | "choice"
+  /** Tick any of options; value is the ticked options joined by "; ". note holds anything typed under Other. */
+  | "multi"
+  | "time";
+
+/** Show the field only when another field (same repeat prefix) holds one of these values. */
+export type ShowIf = { field: string; in: string[] };
 
 export type FieldDef = {
   id: string;
@@ -31,7 +46,16 @@ export type FieldDef = {
   when?: string[];
   guidance?: Guidance;
   photoEvidence?: boolean;
+  /** Report photo slot: prompt for a photo (non-blocking warning when skipped). */
+  photoPrompt?: boolean;
   hint?: string;
+  showIf?: ShowIf;
+  /** Choice values that should show red / need a note (for example "No" on a must-be-Yes check). */
+  badValues?: string[];
+  /** Multi: allow an "Other" typed entry. */
+  allowOther?: boolean;
+  /** Part of a hazard row (rendered as one card in the app and one table row in the PDF). */
+  group?: string;
 };
 
 export type SectionDef = {
@@ -42,7 +66,25 @@ export type SectionDef = {
   mandatory?: boolean;
   when?: string[];
   repeat?: { countKey: string; min: number; max: number; label: string };
+  /** Only shown when a field holds one of these values. */
+  showIf?: ShowIf;
+  /** PDF layout hint for forms. */
+  layout?: "details" | "checks" | "hazards" | "declaration" | "readings";
   fields: FieldDef[];
+};
+
+export type FormMeta = {
+  /** Heading on the PDF, e.g. "PFM TAKE FIVE". */
+  title: string;
+  subtitle: string;
+  /** Form code printed in the footer, e.g. "IES-T5-01 Rev 1". */
+  code: string;
+  /** Where the field order and wording came from. */
+  basis: string;
+  /** Final confirmation banner on the PDF. */
+  proceedBanner?: string;
+  /** Field ids shown in the PDF header box (label: value). */
+  headerFields?: string[];
 };
 
 export type TemplateDef = {
@@ -51,6 +93,9 @@ export type TemplateDef = {
   short: string;
   features: string[];
   sectionIds: string[];
+  /** "form" = Take 5 / service report. Commissioning sheets leave this unset. */
+  kind?: "commissioning" | "form";
+  form?: FormMeta;
 };
 
 export type StickerDef = {

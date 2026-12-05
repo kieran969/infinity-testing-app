@@ -38,7 +38,7 @@ export function InstallHint() {
         <div className="flex-1">
           <p className="font-bold leading-tight">Install on your phone</p>
           {promptEvent ? (
-            <p className="text-sm mt-1">Add Infinity Test to your home screen. It opens full screen, like any other app.</p>
+            <p className="text-sm mt-1">Add Infinity App to your home screen. It opens full screen, like any other app.</p>
           ) : ios ? (
             <p className="text-sm mt-1">On iPhone: tap Share, then Add to Home Screen. The camera still works from the icon.</p>
           ) : (

@@ -1,11 +1,34 @@
-import { getTemplate } from "@/lib/sheets/load";
+import { getForm, getTemplate } from "@/lib/sheets/load";
+import { formNote } from "@/lib/forms/runtime";
+import { renderTake5 } from "@/lib/pdf/take5";
+import { renderReport, type ReportPhoto } from "@/lib/pdf/report";
 import { blockingIssues, issuesForDraft } from "@/lib/sheets/validate";
 import { withSession } from "@/lib/http";
 import { visionMode } from "@/lib/mode";
 import { renderCertificate } from "@/lib/pdf/certificate";
 import { buildSummaryNote, pdfFilename } from "@/lib/summary-note";
-import { getJob, saveSheetToJob } from "@/lib/servicem8/client";
+import { downloadAttachment, getJob, saveSheetToJob } from "@/lib/servicem8/client";
 import type { FieldValue, SignageSectionState } from "@/lib/sheets/types";
+
+/** Data plate photos for the report. Photos already on the job are fetched (at most 4, to stay inside the request budget). */
+async function platePhotosFor(photos: ReportPhoto[]): Promise<ReportPhoto[]> {
+  const out: ReportPhoto[] = [];
+  let fetched = 0;
+  for (const photo of photos.slice(0, 8)) {
+    if (photo?.dataUrl?.startsWith("data:image/")) out.push(photo);
+    else if (photo?.attachmentId && fetched < 4) {
+      fetched += 1;
+      try {
+        const file = await downloadAttachment(photo.attachmentId);
+        const type = /jpe?g/i.test(file.contentType || file.name || "") ? "image/jpeg" : "image/png";
+        out.push({ label: photo.label, caption: photo.caption, dataUrl: `data:${type};base64,${Buffer.from(file.bytes).toString("base64")}` });
+      } catch {
+        /* skipped: shows as not supplied */
+      }
+    }
+  }
+  return out;
+}
 
 export async function POST(request: Request, ctx: { params: Promise<{ id: string }> }) {
   return withSession(request, async () => {
@@ -16,6 +39,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       signage?: Record<string, SignageSectionState>;
       aiReview?: string;
       includeAiReview?: boolean;
+      platePhotos?: ReportPhoto[];
     };
     const template = getTemplate(body.templateId || "");
     if (!template) return Response.json({ error: "Unknown template." }, { status: 400 });
@@ -27,6 +51,31 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     }
     const job = await getJob(id);
     if (!job) return Response.json({ error: "Job not found." }, { status: 404 });
+    const form = getForm(template.id);
+    if (form && form.pdf !== "certificate") {
+      const when = new Date();
+      const formFile = form.filename({ jobNumber: job.jobNumber, values, when });
+      const common = { templateId: template.id, jobNumber: job.jobNumber, address: job.address, clientName: job.companyName, values, when };
+      const bytes =
+        form.pdf === "report"
+          ? await renderReport({ ...common, signage, platePhotos: await platePhotosFor(body.platePhotos || []) })
+          : await renderTake5(common);
+      const formSaved = await saveSheetToJob(
+        id,
+        formFile,
+        bytes,
+        formNote({ templateId: template.id, jobNumber: job.jobNumber, address: job.address, values, filename: formFile }),
+      );
+      return Response.json({
+        ok: true,
+        filename: formSaved.attachment.filename,
+        attachmentUuid: formSaved.attachment.uuid,
+        noteUuid: formSaved.noteUuid,
+        mode: formSaved.mode,
+        formName: form.groupName,
+        pdfBase64: Buffer.from(bytes).toString("base64"),
+      });
+    }
     const filename = pdfFilename(job.jobNumber, template.id);
     const pdf = await renderCertificate({
       templateName: template.name,

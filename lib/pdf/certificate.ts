@@ -306,8 +306,8 @@ export async function renderCertificate(input: {
 
   const pages = doc.getPages();
   pages.forEach((p, i) => {
-    p.drawText(`Page ${i + 1} of ${pages.length}`, {
-      x: PAGE_W - MARGIN - 70,
+    p.drawText(`Infinity App | Page ${i + 1} of ${pages.length}`, {
+      x: PAGE_W - MARGIN - 110,
       y: 13,
       size: 8,
       font: bold,

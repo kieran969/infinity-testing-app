@@ -64,6 +64,7 @@ function isFilled(field: FieldDef, value: FieldValue | undefined): boolean {
     return false;
   }
   if (field.type === "signature") return v.startsWith("data:image");
+  if (field.type === "multi") return v.length > 0 || !!value?.note?.trim();
   if (v === "na" && field.allowNa) return !!value?.naReason?.trim();
   return v.length > 0;
 }
@@ -73,6 +74,11 @@ export function issuesForDraft(draft: Pick<SheetDraft, "templateId" | "values" |
   const flats = flattenFields(draft.templateId, draft.values);
   let anyFail = false;
   let anyWarn = false;
+  const hasResult = flats.some((flat) => flat.id === "overallResult");
+  const push = (flat: FlatField, label: string, message: string, kind: Issue["kind"] = "missing") =>
+    issues.push({ id: flat.id, sectionId: flat.section.id, sectionTitle: flat.section.title, label, message, kind });
+  let residualHigh: FlatField | null = null;
+  let anyBad = false;
 
   for (const flat of flats) {
     const value = draft.values[flat.id];
@@ -121,6 +127,15 @@ export function issuesForDraft(draft: Pick<SheetDraft, "templateId" | "values" |
         kind: "missing",
       });
     }
+    const raw = (value?.value || "").trim();
+    if (flat.field.type === "choice" && raw && flat.field.badValues?.includes(raw)) {
+      if (flat.field.id !== "proceed") anyBad = true;
+      if (!value?.note?.trim() && flat.field.id !== "proceed") push(flat, label, `Answered ${raw}: add a note on what you will do.`);
+    }
+    if (flat.field.type === "choice" && flat.field.id.endsWith(".after") && (raw === "High" || raw === "Extreme")) residualHigh = residualHigh || flat;
+    if (flat.field.photoPrompt && !value?.photoDataUrl) {
+      push(flat, label, "Photo not added. The report will show it as not supplied.", "warning");
+    }
     if (flat.field.type === "number" && value?.value && value.value !== "na") {
       const expected = flat.field.expectedField
         ? siblingValue(draft.values, flat, flat.field.expectedField)
@@ -158,6 +173,20 @@ export function issuesForDraft(draft: Pick<SheetDraft, "templateId" | "values" |
       });
     }
   }
+
+  const proceed = flats.find((flat) => flat.field.id === "proceed");
+  if (proceed && residualHigh) {
+    const flat = residualHigh as FlatField;
+    const hazard = flats.find((item) => item.id === flat.id.replace(/\.after$/, ".present"));
+    push(flat, hazard?.field.label || flat.field.label, "Risk after controls is still High. Add controls, or stop work and report it.");
+  }
+  if (proceed && draft.values.proceed?.value === "Yes" && (residualHigh || anyBad)) {
+    push(proceed, proceed.field.label, "Cannot be Yes while a check is No or a risk is still High.");
+  }
+  if (proceed && draft.values.proceed?.value === "No" && !draft.values.proceed.note?.trim()) {
+    push(proceed, proceed.field.label, "Not safe to proceed: say why and who you reported it to.");
+  }
+  if (!hasResult) return issues;
 
   const overall = draft.values.overallResult?.value;
   const defects = draft.values.defects?.value?.trim() ?? "";
