@@ -1,9 +1,22 @@
+import { parseMeter, parseNmi, parseSiteIds } from "./site-ids";
+
 export type ParsedItem = {
   key: string;
   value: string;
   excerpt: string;
   confidence: "high" | "medium" | "low";
+  /** Read from the ServiceM8 job description rather than a diary note. */
+  origin?: "description";
 };
+
+/** NMI and meter number from the job description, where Infinity always records them. */
+export function descriptionSiteItems(description: string): ParsedItem[] {
+  const ids = parseSiteIds(description);
+  const out: ParsedItem[] = [];
+  if (ids.nmi) out.push({ key: "nmi", value: ids.nmi.value, excerpt: ids.nmi.excerpt, confidence: "high", origin: "description" });
+  if (ids.meterNumber) out.push({ key: "meterNumber", value: ids.meterNumber.value, excerpt: ids.meterNumber.excerpt, confidence: "high", origin: "description" });
+  return out;
+}
 
 const BRANDS = [
   "Fronius",
@@ -55,11 +68,11 @@ export function parseJobText(text: string): ParsedItem[] {
     items.push({ key, value: v, excerpt: excerpt.trim(), confidence });
   };
 
-  const nmi = text.match(/\bNMI[:\s#-]*([0-9]{10,11})\b/i);
-  if (nmi) add("nmi", nmi[1], lineOf(text, nmi.index ?? 0));
+  const nmi = parseNmi(text);
+  if (nmi) add("nmi", nmi.value, nmi.excerpt);
 
-  const meter = text.match(/\bmeter(?:\s+number)?[:\s#-]+([A-Z0-9]{4,16})\b/i);
-  if (meter && !/^nmi$/i.test(meter[1])) add("meterNumber", meter[1], lineOf(text, meter.index ?? 0));
+  const meter = parseMeter(text);
+  if (meter) add("meterNumber", meter.value, meter.excerpt);
 
   const panels = text.match(/(\d+)\s*[x×]\s+([A-Za-z][^.\n]{0,80}?)\s+(\d{3,4})\s*W(?:att)?(?:\s+panels?)?/i);
   if (panels) {

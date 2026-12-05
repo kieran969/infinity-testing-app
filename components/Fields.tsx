@@ -6,7 +6,7 @@ import { GUIDANCE_DISCLAIMER } from "@/config/theme";
 import { fileToDataUrl } from "@/lib/client/photos";
 import { fieldVisible, repeatFieldId } from "@/lib/sheets/load";
 import { dynamicLimits, limitText } from "@/lib/sheets/derive";
-import { fieldWarning, rangeWarning } from "@/lib/sheets/validate";
+import { fieldWarning, rangeWarning, siteIdProblem } from "@/lib/sheets/validate";
 import type { FieldDef, FieldValue, Guidance, SectionDef } from "@/lib/sheets/types";
 
 export function GuidancePanel({ guidance, forceOpen }: { guidance?: Guidance; forceOpen?: boolean }) {
@@ -280,6 +280,11 @@ export function FieldControl({
           placeholder={field.staffOf && !fromRoster ? "Type for a subcontractor" : field.placeholder}
           onChange={(e) => set({ value: e.target.value, staffId: field.staffOf ? "other" : value.staffId })}
         />
+      )}
+      {(field.id === "nmi" || field.id === "meterNumber") && siteIdProblem(field.id, value.value || "") && (
+        <p className="text-sm font-bold text-danger mt-1" data-testid={`siteid-warning-${id}`}>
+          {siteIdProblem(field.id, value.value || "")}
+        </p>
       )}
       {fromRoster && <p className="text-xs text-muted mt-1">From the Infinity staff list. Pick Other above to type different details.</p>}
 

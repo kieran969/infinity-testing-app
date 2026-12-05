@@ -2,6 +2,8 @@ import { FORMS, type FormDefinition, type FormJob } from "@/config/forms";
 import { flattenFields, getForm } from "@/lib/sheets/load";
 import type { FieldValue } from "@/lib/sheets/types";
 import { staffLine } from "@/lib/staff";
+import { descriptionSiteItems } from "@/lib/parse/notes";
+import { parseSiteIds } from "@/lib/parse/site-ids";
 
 const p2 = (n: number) => String(n).padStart(2, "0");
 
@@ -19,6 +21,8 @@ export function startValues(
   job: FormJob,
   profile: { id?: string; name?: string; licence?: string; saa?: string },
   now = new Date(),
+  /** Latest test sheet / report for this job on this phone, for forms with fromTest. */
+  related?: { label: string; values: Record<string, FieldValue | undefined> },
 ): Record<string, FieldValue> {
   const fromJob = form.prefill ? form.prefill(job) : {};
   const ids = new Set(form.sections.flatMap((s) => s.fields.map((f) => f.id)));
@@ -32,6 +36,19 @@ export function startValues(
     if (!value) continue;
     out[id] = { value, confirmed: true, source: jobSource };
   }
+  if (form.fromTest && related) {
+    const testSource = { kind: "document" as const, label: related.label, confidence: "high" as const };
+    for (const [id, value] of Object.entries(form.fromTest(related.values))) {
+      if (value && ids.has(id)) out[id] = { value, confirmed: true, source: testSource };
+    }
+  }
+  // NMI and meter number always live in the job description.
+  const descSource = (excerpt: string) => ({ kind: "job" as const, label: "From job description", excerpt, confidence: "high" as const });
+  for (const item of descriptionSiteItems(job.description)) {
+    if (ids.has(item.key)) out[item.key] = { value: item.value, confirmed: true, source: descSource(item.excerpt) };
+  }
+  const rrn = parseSiteIds(job.description).retailerRef;
+  if (rrn && ids.has("customerRef")) out.customerRef = { value: rrn.value, confirmed: false, source: { ...descSource(rrn.excerpt), confidence: "medium" as const } };
   const device = { kind: "device" as const, label: "Saved on this phone", confidence: "high" as const };
   const set = (id: string, value: string | undefined, source?: FieldValue["source"], staffId?: string) => {
     if (value && ids.has(id) && !out[id]?.value) out[id] = { value, confirmed: true, ...(source ? { source } : {}), ...(staffId ? { staffId } : {}) };
@@ -40,6 +57,7 @@ export function startValues(
   for (const [name, licence, saa] of [
     ["techName", "techLicence", "techSaa"],
     ["signName", "signLicence", "signSaa"],
+    ["ewName", "ewLicence", "ewSaa"],
   ]) {
     set(name, profile.name, device, profile.id);
     set(licence, profile.licence, device, profile.id);

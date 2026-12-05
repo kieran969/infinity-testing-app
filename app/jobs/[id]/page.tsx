@@ -7,6 +7,7 @@ import { Header } from "@/components/Header";
 import { ScanBanner } from "@/components/ScanBanner";
 import { startJobScan, useJobScan } from "@/lib/client/job-scan";
 import { kvGet, kvSet } from "@/lib/client/db";
+import { relatedTestValues } from "@/lib/client/related";
 import { setAssistantContext } from "@/lib/client/assistant-context";
 import { draftKeyFor, formsDone, groups, startValues, suggestedGroup } from "@/lib/forms/runtime";
 import type { SheetDraft } from "@/lib/sheets/types";
@@ -93,7 +94,7 @@ export default function JobPage() {
       const draft: SheetDraft = {
         jobId: job.uuid,
         templateId: id,
-        values: startValues(selected, job, profile),
+        values: startValues(selected, job, profile, new Date(), selected.fromTest ? await relatedTestValues(job.uuid) : undefined),
         plates: {},
         signage: {},
         updatedAt: new Date().toISOString(),

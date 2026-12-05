@@ -4,10 +4,12 @@ import { renderTake5 } from "@/lib/pdf/take5";
 import { renderReport, type ReportPhoto } from "@/lib/pdf/report";
 import { blockingIssues, issuesForDraft } from "@/lib/sheets/validate";
 import { withSession } from "@/lib/http";
-import { visionMode } from "@/lib/mode";
+import { serviceMode, visionMode } from "@/lib/mode";
 import { renderCertificate } from "@/lib/pdf/certificate";
 import { buildSummaryNote, pdfFilename } from "@/lib/summary-note";
-import { downloadAttachment, getJob, saveSheetToJob } from "@/lib/servicem8/client";
+import { createJobNote, downloadAttachment, getJob, saveSheetToJob, uploadAttachment } from "@/lib/servicem8/client";
+import { buildEnoticePack, nocNote } from "@/lib/forms/enotice";
+import { renderEscDraft, renderLodgementPack } from "@/lib/pdf/noc";
 import type { FieldValue, SignageSectionState } from "@/lib/sheets/types";
 
 /** Data plate photos for the report. Photos already on the job are fetched (at most 4, to stay inside the request budget). */
@@ -52,6 +54,33 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     const job = await getJob(id);
     if (!job) return Response.json({ error: "Job not found." }, { status: 404 });
     const form = getForm(template.id);
+    if (form && form.pdf === "noc") {
+      // NOC & ESC: ESC draft + eNotice lodgement pack (PDF + JSON), one diary note. Nothing is lodged with eNotice.
+      const when = new Date();
+      const input = { jobNumber: job.jobNumber, address: job.address, clientName: job.companyName, values, when };
+      const pack = buildEnoticePack(input);
+      const packPdf = await renderLodgementPack(input, pack);
+      const escPdf = await renderEscDraft(input);
+      const packFile = form.filename({ jobNumber: job.jobNumber, values, when });
+      const escFile = packFile.replace(/^eNotice-lodgement-pack-/, "ESC-DRAFT-for-lodgement-");
+      const jsonFile = packFile.replace(/\.pdf$/, ".json");
+      const esc = await uploadAttachment(id, escFile, escPdf, "application/pdf");
+      const packAtt = await uploadAttachment(id, packFile, packPdf, "application/pdf");
+      const json = await uploadAttachment(id, jsonFile, new TextEncoder().encode(JSON.stringify(pack, null, 2)), "application/json");
+      const noteUuid = await createJobNote(id, nocNote({ jobNumber: job.jobNumber, address: job.address, values, files: [escFile, packFile, jsonFile] }));
+      return Response.json({
+        ok: true,
+        filename: packAtt.filename,
+        attachmentUuid: packAtt.uuid,
+        noteUuid,
+        mode: serviceMode(),
+        formName: form.groupName,
+        files: [esc, packAtt, json].map((f) => f.filename),
+        pdfBase64: Buffer.from(packPdf).toString("base64"),
+        escPdfBase64: Buffer.from(escPdf).toString("base64"),
+        packJson: pack,
+      });
+    }
     if (form && form.pdf !== "certificate") {
       const when = new Date();
       const formFile = form.filename({ jobNumber: job.jobNumber, values, when });

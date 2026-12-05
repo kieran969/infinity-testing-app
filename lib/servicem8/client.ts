@@ -282,3 +282,25 @@ export async function saveSheetToJob(jobUuid: string, filename: string, pdf: Uin
   const noteUuid = await createJobNote(jobUuid, note);
   return { attachment, noteUuid, mode: serviceMode() };
 }
+
+export type JobContact = { name: string; phone: string; email: string; type: string };
+
+/** The job's site contact (JOB type first, then billing), read-only. Used to prefill the NOC owner/occupier. */
+export async function getJobContact(jobUuid: string): Promise<JobContact | null> {
+  if (serviceMode() === "mock") {
+    return jobUuid === "job-10482" ? { name: "Sam Sample", phone: "0400 000 000", email: "sam.sample@example.com", type: "JOB" } : null;
+  }
+  const res = await sm8(`jobcontact.json?%24filter=${encodeURIComponent(`job_uuid eq '${jobUuid}'`)}`);
+  if (!res.ok) return null;
+  const rows = ((await res.json()) as Record<string, unknown>[]).filter((r) => String(r.active ?? "1") === "1");
+  const rank = (t: string) => (/^job$/i.test(t) ? 0 : /billing/i.test(t) ? 1 : 2);
+  rows.sort((a, b) => rank(asText(a.type)) - rank(asText(b.type)));
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    name: [asText(row.first), asText(row.last)].filter(Boolean).join(" ").trim(),
+    phone: asText(row.mobile) || asText(row.phone),
+    email: asText(row.email),
+    type: asText(row.type),
+  };
+}

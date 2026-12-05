@@ -10,7 +10,8 @@ describe("parseJobText", () => {
   const get = (key: string) => items.find((item) => item.key === key);
 
   it("reads labelled system details and does not invent a serial", () => {
-    expect(get("nmi")?.value).toBe("8001122334");
+    expect(get("nmi")?.value).toBe("80012345672");
+    expect(get("meterNumber")?.value).toBe("0512345678");
     expect(get("panelQty")?.value).toBe("15");
     expect(get("panelMake")?.value).toBe("Jinko");
     expect(get("panelWp")?.value).toBe("440");
