@@ -1,4 +1,4 @@
-import { nocSections } from "@/config/forms/noc-esc";
+import { nocSections, pnState } from "@/config/forms/noc-esc";
 import { company } from "@/config/company";
 import { fieldVisible } from "@/lib/sheets/load";
 import { meterProblem, nmiProblem } from "@/lib/parse/site-ids";
@@ -82,23 +82,46 @@ export function buildEnoticePack(input: { jobNumber: string; address: string; va
   const add = (flow: PackScreen["flow"], screen: string, fields: PackField[], extra: Partial<PackScreen> = {}) =>
     screens.push({ flow, step: ++step, screen, fields, ...extra });
 
-  const pnLodged = v("pnStatus") === "Lodged";
+  const pn = pnState(v("pnStatus"));
+  const pnLodged = pn === "lodged";
+  const eNo = v("pnNumber");
   // A. Preliminary Notice: lodged before work starts. If it already exists, check these against it ("Amend" if they differ).
   for (const id of ["noc-contractor", "noc-type", "noc-meter", "noc-location", "noc-network", "noc-contacts", "noc-installation", "noc-details", "noc-generators", "noc-scope", "noc-items", "noc-description", "noc-general"]) {
     const s = section(id);
     add(FLOW.PN, s.enotice?.screen || s.title, packFields(s, values), {
       guidePage: s.enotice?.guidePage,
-      note: [s.enotice?.note, pnLodged && id === "noc-contractor" ? `Preliminary Notice ${v("pnNumber") || "(number missing)"} already lodged: open it from Notices and check these screens match; use Amend if not.` : ""].filter(Boolean).join(" ") || undefined,
+      note:
+        [
+          s.enotice?.note,
+          id === "noc-contractor" && pnLodged ? `Preliminary Notice ${eNo || "(number missing)"} already lodged: open it from Past Lodgements and check these screens match; use Amend if not.` : "",
+          id === "noc-contractor" && pn === "new" ? "Not lodged yet: Main Menu > Lodge Preliminary Notice, then fill screens 1-13 below. eNotice gives the E number when you lodge." : "",
+          id === "noc-contractor" && pn === "none" ? "Preliminary Notice not required: these details are entered on the NOC instead (tick 'Preliminary Notice not required')." : "",
+        ]
+          .filter(Boolean)
+          .join(" ") || undefined,
     });
   }
   add(FLOW.PN, "Review and Certify", [], {
     guidePage: 25,
-    action: pnLodged ? "Already lodged. Do not lodge a second Preliminary Notice." : "Lodge Preliminary Notice (Nominee checks every screen first).",
+    action: pnLodged
+      ? "Already lodged. Do not lodge a second Preliminary Notice."
+      : pn === "none"
+        ? "No Preliminary Notice: go straight to the Notice of Completion."
+        : "Lodge Preliminary Notice (Nominee checks every screen first). Then write the E number eNotice gives you on the ServiceM8 job (diary note) and on this pack: ____________. The NOC and ESC below are lodged under that same E number.",
   });
 
   // B. Notice of Completion
-  const pn = section("noc-pn");
-  add(FLOW.NOC, "Preliminary Notice Details", packFields(pn, values), { guidePage: 26, note: "Enter the PN number and press Search; eNotice copies the PN details into the NOC." });
+  const pnSec = section("noc-pn");
+  const pnScreen = packFields(pnSec, values);
+  const numberField = pnScreen.find((f) => f.id === "pnNumber");
+  if (numberField && pn === "new" && !numberField.value) {
+    numberField.value = "E number from the Preliminary Notice just lodged (step A)";
+    numberField.required = true;
+  }
+  add(FLOW.NOC, "Preliminary Notice Details", pnScreen, {
+    guidePage: 26,
+    note: pn === "none" ? "Tick 'Preliminary Notice not required'." : "Enter the PN number and press Search; eNotice copies the PN details into the NOC.",
+  });
   const newInstall = v("energisedBefore") === "No";
   add(
     FLOW.NOC,
@@ -118,7 +141,7 @@ export function buildEnoticePack(input: { jobNumber: string; address: string; va
   // C. Electrical Safety Certificate
   const esc = section("esc-details");
   const escFields = packFields(esc, values);
-  if (!escFields[0].value) escFields[0].value = pnLodged && v("pnNumber") ? `${v("pnNumber")} (same E number as the PN/NOC)` : "";
+  if (!escFields[0].value) escFields[0].value = eNo ? `${eNo} (same E number as the PN/NOC)` : pn === "none" ? "" : "Same E number as the PN/NOC";
   add(FLOW.ESC, "Notice of Completion Details", escFields.slice(0, 1), { guidePage: 30, note: "Lodge the ESC after the NOC so it shares the E number." });
   add(FLOW.ESC, "Details of RCD Protection", escFields.slice(1, 3), { guidePage: 31 });
   add(FLOW.ESC, "Defect Details", escFields.slice(3), { guidePage: 32 });
@@ -155,7 +178,7 @@ export function nocNote(input: { jobNumber: string; address: string; values: Val
   return [
     "NOC/ESC prepared, NOT yet lodged",
     `Job ${input.jobNumber} — ${input.address.replace(/\s*\n\s*/g, ", ")}`,
-    `Preliminary Notice: ${v("pnStatus") === "Lodged" ? v("pnNumber") || "number missing" : "not required"}`,
+    `Preliminary Notice: ${pnState(v("pnStatus")) === "lodged" ? v("pnNumber") || "number missing" : pnState(v("pnStatus")) === "none" ? "not required" : v("pnNumber") ? `lodged as ${v("pnNumber")}` : "NOT lodged yet - lodge it first, then add the E number here"}`,
     `Meter: ${v("meterNumber") || "-"}${v("nmi") ? ` · NMI: ${v("nmi")}` : ""}`,
     v("workDescription") ? `Work: ${v("workDescription").slice(0, 200)}` : "",
     v("ewName") ? `Tested by: ${v("ewName")}${v("ewLicence") ? ` (${v("ewLicence")})` : ""} on ${v("dateTested") || "-"}` : "",

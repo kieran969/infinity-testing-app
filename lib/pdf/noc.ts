@@ -1,5 +1,6 @@
 import { degrees, rgb } from "pdf-lib";
 import { company } from "@/config/company";
+import { pnState } from "@/config/forms/noc-esc";
 import { buildEnoticePack, type EnoticePack } from "@/lib/forms/enotice";
 import type { FieldValue } from "@/lib/sheets/types";
 import {
@@ -214,7 +215,7 @@ export async function renderLodgementPack(input: Input, pack: EnoticePack = buil
   const kit = await startKit();
   header(kit, "eNOTICE LODGEMENT PACK", "NOTICE OF COMPLETION + SAFETY CERTIFICATE | NOT LODGED", [
     ["Job", input.jobNumber],
-    ["PN number", input.values.pnStatus?.value === "Lodged" ? v(input.values, "pnNumber") : "Not required"],
+    ["PN number", pnState(input.values.pnStatus?.value) === "none" ? "Not required" : v(input.values, "pnNumber") || "Lodge first"],
     ["Meter no.", v(input.values, "meterNumber")],
     ["Prepared", perthStamp(when)],
   ]);
@@ -225,7 +226,9 @@ export async function renderLodgementPack(input: Input, pack: EnoticePack = buil
   banner(
     kit,
     [
-      "NOT LODGED. Type these into eNotice, check every screen, then lodge.",
+      pnState(input.values.pnStatus?.value) === "new"
+        ? "NOT LODGED. Start with the Preliminary Notice (A), then the NOC (B) and ESC (C) under its E number."
+        : "NOT LODGED. Type these into eNotice, check every screen, then lodge.",
       "Lodge order: Preliminary Notice (before work starts), Notice of Completion (within 3 working days of completion, r.52), Electrical Safety Certificate (within 28 days, r.52B). Only the contractor's Nominee, logged in with their own EW licence, can lodge the NOC; the ESC can be lodged by the Nominee or an EW with authority. eNotice emails the NOC to the network operator and the ESC to the customer if their email is entered.",
     ],
     amber,
