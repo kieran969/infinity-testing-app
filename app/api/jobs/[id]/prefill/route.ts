@@ -4,7 +4,7 @@ import { visionMode } from "@/lib/mode";
 import { mapToFields } from "@/lib/parse/map-sheet";
 import { parseJobText } from "@/lib/parse/notes";
 import { getJob, listAttachments, listNotes, downloadAttachment } from "@/lib/servicem8/client";
-import { readNameplates, type VisionImage } from "@/lib/vision";
+import { readJobNotes, readNameplates, type VisionImage } from "@/lib/vision";
 
 type PhotoIn = { name?: string; dataUrl?: string; attachmentId?: string };
 
@@ -46,7 +46,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     if (!job) return Response.json({ error: "Job not found." }, { status: 404 });
     const [notes, attachments] = await Promise.all([listNotes(id), listAttachments(id)]);
     const text = [job.description, ...notes.map((n) => n.note)].filter(Boolean).join("\n");
-    const parsed = parseJobText(text);
+    const [parsed, modelNotes] = await Promise.all([Promise.resolve(parseJobText(text)), readJobNotes(text)]);
     const images: VisionImage[] = [];
     const used = new Set<string>();
     for (const [slot, plate] of Object.entries(body.plates || {})) {
@@ -67,7 +67,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     const vision = await readNameplates(images.filter((img) => img.base64 || img.attachmentId));
     const fields = mapToFields({
       job: { clientName: job.companyName, address: job.address, jobNumber: job.jobNumber },
-      notes: parsed,
+      notes: [...parsed, ...modelNotes],
       vision,
       contractorLicence: company.contractorLicence,
     });

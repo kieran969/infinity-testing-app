@@ -1,17 +1,19 @@
-import { mkdir, readFile, writeFile } from "fs/promises";
-import path from "path";
+import { readEnv } from "@/lib/env";
 import { apiBase, serviceMode } from "@/lib/mode";
+import { getSheetObject, loadPublicFile, putSheetObject } from "@/lib/storage";
 import { attachmentFile, MOCK_ATTACHMENTS, MOCK_JOBS, MOCK_NOTES } from "./mock-data";
 import type { AttachmentRecord, DownloadedFile, JobRecord, NoteRecord, SaveResult, UploadResult } from "./types";
 
 type FetchInit = { method?: string; headers?: Record<string, string>; body?: BodyInit | null };
 
 function authHeaders(): Record<string, string> {
-  if (process.env.SERVICEM8_ACCESS_TOKEN) {
-    return { Authorization: `Bearer ${process.env.SERVICEM8_ACCESS_TOKEN}`, Accept: "application/json" };
+  const token = readEnv("SERVICEM8_ACCESS_TOKEN");
+  if (token) {
+    return { Authorization: `Bearer ${token}`, Accept: "application/json" };
   }
-  if (process.env.SERVICEM8_API_KEY) {
-    return { "X-API-Key": process.env.SERVICEM8_API_KEY, Accept: "application/json" };
+  const key = readEnv("SERVICEM8_API_KEY");
+  if (key) {
+    return { "X-API-Key": key, Accept: "application/json" };
   }
   throw new Error("No ServiceM8 credential. Set SERVICEM8_API_KEY or SERVICEM8_ACCESS_TOKEN, or use mock mode.");
 }
@@ -129,7 +131,7 @@ export async function downloadAttachment(uuid: string): Promise<DownloadedFile> 
   if (serviceMode() === "mock") {
     const name = attachmentFile(uuid);
     if (!name) throw new Error("Sample attachment not found.");
-    const bytes = await readFile(path.join(process.cwd(), "public", "samples", name));
+    const bytes = await loadPublicFile(`/samples/${name}`);
     return { bytes, contentType: "image/png", name };
   }
   const metaRes = await sm8(`attachment/${uuid}.file`, { method: "GET" });
@@ -152,11 +154,13 @@ export async function downloadAttachment(uuid: string): Promise<DownloadedFile> 
 
 export async function uploadAttachment(jobUuid: string, filename: string, bytes: Uint8Array, contentType: string): Promise<UploadResult> {
   if (serviceMode() === "mock") {
-    const dir = path.join(process.cwd(), ".data", "uploads");
-    await mkdir(dir, { recursive: true });
-    await writeFile(path.join(dir, filename), bytes);
     const record = { uuid: `mock-${filename}`, filename, jobUuid, contentType, at: new Date().toISOString() };
-    await writeFile(path.join(dir, `${filename}.json`), JSON.stringify(record, null, 2));
+    await putSheetObject(filename, bytes, contentType);
+    await putSheetObject(
+      `${filename}.json`,
+      new TextEncoder().encode(JSON.stringify(record, null, 2)),
+      "application/json",
+    );
     return { uuid: record.uuid, filename };
   }
   const form = new FormData();
@@ -182,12 +186,11 @@ export async function uploadAttachment(jobUuid: string, filename: string, bytes:
 
 export async function createJobNote(jobUuid: string, note: string): Promise<string> {
   if (serviceMode() === "mock") {
-    const dir = path.join(process.cwd(), ".data", "uploads");
-    await mkdir(dir, { recursive: true });
     const id = `note-${Date.now()}`;
-    await writeFile(
-      path.join(dir, `${id}.json`),
-      JSON.stringify({ uuid: id, related_object: "job", related_object_uuid: jobUuid, note }, null, 2),
+    await putSheetObject(
+      `${id}.json`,
+      new TextEncoder().encode(JSON.stringify({ uuid: id, related_object: "job", related_object_uuid: jobUuid, note }, null, 2)),
+      "application/json",
     );
     return id;
   }

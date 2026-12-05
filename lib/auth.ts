@@ -1,11 +1,12 @@
 import { createHmac, timingSafeEqual } from "crypto";
+import { readEnv } from "./env";
 import { serviceMode } from "./mode";
 
 const COOKIE = "ies_session";
 const MAX_AGE_S = 60 * 60 * 14;
 
 function secret(): string {
-  const set = process.env.APP_SESSION_SECRET;
+  const set = readEnv("APP_SESSION_SECRET");
   if (set) return set;
   if (serviceMode() === "mock") return "dev-only-mock-session-secret";
   throw new Error("APP_SESSION_SECRET is required when ServiceM8 is in live mode.");
@@ -16,7 +17,7 @@ function sign(payload: string): string {
 }
 
 export function expectedPin(): string {
-  const pin = process.env.APP_PIN;
+  const pin = readEnv("APP_PIN");
   if (pin) return pin;
   if (serviceMode() === "mock") return "2468";
   return "";
@@ -64,8 +65,9 @@ export function cookieName(): string {
   return COOKIE;
 }
 
-export function cookieHeader(token: string): string {
-  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+export function cookieHeader(token: string, request?: Request): string {
+  const proto = request ? new URL(request.url).protocol : "";
+  const secure = proto === "https:" ? "; Secure" : "";
   return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE_S}${secure}`;
 }
 

@@ -8,7 +8,7 @@ export async function POST(request: Request) {
   }
   return Response.json(
     { ok: true, mode: serviceMode(), vision: visionMode() },
-    { headers: { "Set-Cookie": cookieHeader(sessionCookie()) } },
+    { headers: { "Set-Cookie": cookieHeader(sessionCookie(), request) } },
   );
 }
 

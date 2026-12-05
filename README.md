@@ -16,7 +16,14 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open http://localhost:3000 on your phone or in a narrow browser window. The mock PIN is **2468** (or whatever you set as `APP_PIN`).
+`npm run dev` is the Vite dev server on port 3000. To preview the built Worker the way Cloudflare will run it:
+
+```bash
+npm run build
+npx wrangler dev --config dist/server/wrangler.json --port 8787
+```
+
+Open that URL on your phone or in a narrow browser window. With no ServiceM8 key the PIN is **2468** (or whatever you set as `APP_PIN`). Setting `SERVICEM8_API_KEY` turns mock mode off.
 
 1. Search for job **10482**, Banksia Court.
 2. Choose **Solar + Battery**.
@@ -26,7 +33,7 @@ Open http://localhost:3000 on your phone or in a narrow browser window. The mock
 6. On signage, the sample photos are checked against the sticker list.
 7. Sign and tap **Save to ServiceM8**. The PDF and the job note are sent together.
 
-In mock mode a button on the last step, **Mock only: mark empty checks Pass**, fills untouched Pass/Fail items and marks unmeasured numbers as N/A with a reason. It does not invent nameplate readings. The PDF is written to `.data/uploads/` and linked from the confirmation screen.
+In mock mode a button on the last step, **Mock only: mark empty checks Pass**, fills untouched Pass/Fail items and marks unmeasured numbers as N/A with a reason. It does not invent nameplate readings. On the Worker the PDF is stored in the R2 bucket bound as `SHEETS`. A local Node test run without that binding writes `.data/uploads/` instead.
 
 ```bash
 npm test
@@ -96,13 +103,13 @@ Nameplates and signage photos are read on the server.
 
 | `VISION_PROVIDER` | Behaviour |
 | --- | --- |
-| unset | OpenAI if `OPENAI_API_KEY` is set, otherwise Anthropic if `ANTHROPIC_API_KEY` is set, otherwise mock vision in ServiceM8 mock mode, otherwise manual entry |
-| `openai` | `gpt-4o` unless `OPENAI_VISION_MODEL` is set. Needs `OPENAI_API_KEY` |
+| unset | OpenAI when `OPENAI_API_KEY` is set (the default). Otherwise Anthropic if `ANTHROPIC_API_KEY` is set. Otherwise mock vision in ServiceM8 mock mode, or manual entry when ServiceM8 is live |
+| `openai` | `gpt-4.1-mini` unless `OPENAI_VISION_MODEL` is set (`gpt-4o` is the stronger alternative). Needs `OPENAI_API_KEY` |
 | `anthropic` | `claude-sonnet-4-5` unless `ANTHROPIC_VISION_MODEL` is set. Needs `ANTHROPIC_API_KEY` |
 | `mock` | Fixed readings for the sample nameplate files, and a fixed signage result for the sample label photos |
 | `none` | No vision. Type the sheet. Signage becomes a tick box per area |
 
-The model is told to omit anything it cannot see. Mock vision returns nothing for a photo that is not one of the sample attachments, so a camera shot in the demo stays blank until you set a real key. Signage then falls back to the manual tick for that area.
+OpenAI reads the job notes and the photos. It must quote the note for a text fact, and it must omit anything it cannot see on a plate or sticker. The reply is JSON. Fields that are not quoted, or that use an unknown shape, are dropped. What remains is still shown with a source and a confidence flag, and the electrician confirms it before the sheet can be saved. Small serials are easy to misread. Mock vision returns nothing for a photo that is not one of the sample attachments, so a camera shot in the demo stays blank until `OPENAI_API_KEY` is set. Signage then falls back to the manual tick for that area. There is no Workers AI binding.
 
 ## What is on the sheet
 
@@ -128,17 +135,77 @@ Signage is one step with three photo areas: inverter, battery (when the template
 
 `config/theme.ts` is the only colour source. Yellow `#f8c321` and ink `#121212` are the tokens from [infinityelectricalsolar.com.au](https://www.infinityelectricalsolar.com.au). The logo file is `public/brand/logo.png`.
 
-## Deploying
+## Deploying on Cloudflare Workers
 
-Vercel, or any Node host:
+The app runs on Cloudflare Workers through [vinext](https://github.com/cloudflare/vinext) (the supported Next.js-on-Workers path) and Wrangler. The Worker name is `infinity-testing-app` in `wrangler.jsonc`. There is no shared CDN or image cache: pages are dynamic, and the logo is a static file.
 
-- Build command: `npm run build`
-- Start: `npm start` (Vercel runs this for you)
-- Set `SERVICEM8_MODE=live`, `SERVICEM8_API_KEY` or `SERVICEM8_ACCESS_TOKEN`, `APP_PIN`, and a long random `APP_SESSION_SECRET`
-- Set a vision key if you want plate and sticker reading. Without one, the sheet is manual
-- Do not set the mock PIN in production
+Drafts and the offline upload queue stay in IndexedDB on the phone. Photos stay on the phone until Save, then go to ServiceM8 in the same request. Mock mode keeps the generated PDF (and a copy of the note) in the R2 bucket bound as `SHEETS`, so the confirmation screen can open it. Live mode does not write that bucket; the PDF is the ServiceM8 attachment.
 
-Mock uploads use the local disk (`.data/`), which disappears on serverless hosts. Live mode uploads straight to ServiceM8 and does not need a disk.
+Build, then preview the built Worker locally. `wrangler dev` simulates R2 on this machine, so the preview works before the remote bucket exists.
+
+```bash
+npm install
+npm run build
+npx wrangler dev --config dist/server/wrangler.json --port 8787
+```
+
+`npm run preview` is the same Wrangler command. With no secrets, the preview is mock mode and the PIN is 2468.
+
+### First-time remote setup
+
+Log in once with `npx wrangler login`. That chooses the Cloudflare account. If the login can see more than one account, set `CLOUDFLARE_ACCOUNT_ID` in the shell (or `account_id` in `wrangler.jsonc`) before deploy. Do not commit the account id if you would rather keep it only in the shell.
+
+Create the bucket before the first deploy so the `SHEETS` binding resolves.
+
+```bash
+npx wrangler r2 bucket create infinity-testing-app-sheets
+```
+
+### Secrets
+
+Secrets are Worker secrets, not files in the repo. Put each one with `wrangler secret put` (it prompts; do not pass the value on the command line). Setting `SERVICEM8_API_KEY` or `SERVICEM8_ACCESS_TOKEN` turns mock mode off. Leave both unset if you want the deployed demo to stay on the fictional jobs.
+
+Run these from the repo root. Wrangler reads `wrangler.jsonc` and targets the Worker `infinity-testing-app`. It prompts for the value. Do not put the value on the command line.
+
+```bash
+npx wrangler secret put SERVICEM8_API_KEY
+npx wrangler secret put SERVICEM8_ACCESS_TOKEN
+npx wrangler secret put APP_PIN
+npx wrangler secret put APP_SESSION_SECRET
+npx wrangler secret put OPENAI_API_KEY
+npx wrangler secret put ANTHROPIC_API_KEY
+```
+
+| Secret | Required | What it does |
+| --- | --- | --- |
+| `SERVICEM8_API_KEY` | For a live account | Private-app key, sent as `X-API-Key`. Turns mock off. |
+| `SERVICEM8_ACCESS_TOKEN` | Only for OAuth | Bearer token. Turns mock off. Prefer this instead of the API key when you use OAuth. |
+| `APP_PIN` | Yes, once live | Shared sign-in PIN. Mock mode uses 2468 if this is unset. |
+| `APP_SESSION_SECRET` | Yes, once live | Signs the session cookie. Required when a ServiceM8 credential is set. |
+| `OPENAI_API_KEY` | For plate, note and sticker reading | Default model is `gpt-4.1-mini`. Set `OPENAI_VISION_MODEL=gpt-4o` for the larger model. Without this key, live mode is manual entry. |
+| `ANTHROPIC_API_KEY` | Optional | Used when OpenAI is unset, or when `VISION_PROVIDER=anthropic`. |
+
+Optional plain vars (not secrets), if you want them different from the defaults in code: `SERVICEM8_API_BASE`, `VISION_PROVIDER`, `OPENAI_VISION_MODEL`, `ANTHROPIC_VISION_MODEL`. For a local Wrangler preview of live mode, put the same names in `.dev.vars` (gitignored). Wrangler loads that file automatically.
+
+### Deploy
+
+This does not run from CI here. From a machine that is logged into the Cloudflare account:
+
+```bash
+npm run build
+npx wrangler deploy --config dist/server/wrangler.json
+```
+
+`npm run deploy` builds and then runs that deploy. `wrangler secret put` uploads the secret and deploys the current Worker version, so set secrets after the first code deploy, or deploy again afterwards.
+
+### Bindings
+
+| Binding | Type | Name |
+| --- | --- | --- |
+| `ASSETS` | Workers static assets | Built client (`dist/client`), including the logo, icons, and sample photos |
+| `SHEETS` | R2 | Bucket `infinity-testing-app-sheets` |
+
+No KV or D1. The Worker uses the `nodejs_compat` flag so PDF generation and the session HMAC can run.
 
 The PDF is an A4 certificate: black header, yellow rule, the logo, the company name, the result, the recorded tests, the signage check and photos, the signature, and a footer with the page number.
 
