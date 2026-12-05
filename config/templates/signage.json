@@ -1,0 +1,196 @@
+{
+  "intro": "Photograph each area. The check compares the photos with this list. Tick-by-tick sticker photos are not required. Open the list to see the wording, where it goes, and the clause.",
+  "sections": [
+    {
+      "id": "inverter",
+      "title": "Inverter stickers",
+      "where": "At the inverter, the inverter AC isolator, the PV DC isolator, and the rooftop isolator if one is fitted.",
+      "sampleAttachmentId": "att-inv-labels",
+      "stickers": [
+        {
+          "id": "inverter-ac-isolator",
+          "name": "Inverter AC isolator",
+          "wording": "INVERTER AC ISOLATOR",
+          "where": "On the AC isolator at the inverter.",
+          "clause": "AS/NZS 4777.1",
+          "tone": "danger"
+        },
+        {
+          "id": "pv-dc-isolator",
+          "name": "PV array DC isolator",
+          "wording": "PV ARRAY DC ISOLATOR — DO NOT OPEN UNDER LOAD",
+          "where": "On each PV DC isolator at the inverter. Use the load-break warning where the device is not rated to break load.",
+          "clause": "AS/NZS 5033:2021",
+          "tone": "danger",
+          "when": [
+            "pv"
+          ]
+        },
+        {
+          "id": "rooftop-dc-isolator",
+          "name": "Rooftop PV DC isolator",
+          "wording": "PV ARRAY DC ISOLATOR",
+          "where": "On the rooftop isolator adjacent to the array, where one is installed.",
+          "clause": "AS/NZS 5033:2021",
+          "tone": "danger",
+          "when": [
+            "pv"
+          ]
+        },
+        {
+          "id": "shutdown-inverter",
+          "name": "Shutdown procedure",
+          "wording": "SHUTDOWN PROCEDURE",
+          "where": "At the inverter, where the person shutting down will see the order: inverter, AC isolator, DC isolator, battery isolator.",
+          "clause": "AS/NZS 5033 · AS/NZS 4777.1 · AS/NZS 5139",
+          "tone": "danger"
+        },
+        {
+          "id": "inverter-id",
+          "name": "Inverter identification",
+          "wording": "SOLAR PV INVERTER",
+          "where": "On or immediately next to the inverter, so it is identified as generation equipment.",
+          "clause": "AS/NZS 4777.1",
+          "tone": "danger"
+        }
+      ]
+    },
+    {
+      "id": "battery",
+      "title": "Battery stickers",
+      "where": "On the battery, the battery isolator, and the approach to the battery.",
+      "when": [
+        "battery"
+      ],
+      "sampleAttachmentId": "att-bat-labels",
+      "stickers": [
+        {
+          "id": "battery-system",
+          "name": "Battery system sign",
+          "wording": "BATTERY ENERGY STORAGE SYSTEM",
+          "where": "On the battery. Include chemistry and nominal voltage where AS/NZS 5139 requires them.",
+          "clause": "AS/NZS 5139:2019",
+          "tone": "danger"
+        },
+        {
+          "id": "battery-isolator",
+          "name": "Battery isolator",
+          "wording": "BATTERY ISOLATOR",
+          "where": "On the battery isolator.",
+          "clause": "AS/NZS 5139:2019",
+          "tone": "danger"
+        },
+        {
+          "id": "shutdown-battery",
+          "name": "Shutdown procedure including the battery",
+          "wording": "SHUTDOWN PROCEDURE",
+          "where": "At the battery, including how to isolate the battery.",
+          "clause": "AS/NZS 5139:2019",
+          "tone": "danger"
+        },
+        {
+          "id": "battery-hazard",
+          "name": "Restricted access / hazard sign",
+          "wording": "RESTRICTED ACCESS — BATTERY SYSTEM",
+          "where": "At the battery location where the hazard classification requires a warning.",
+          "clause": "AS/NZS 5139:2019",
+          "tone": "danger"
+        },
+        {
+          "id": "backup-circuits",
+          "name": "Backup circuit labels",
+          "wording": "BACKUP SUPPLY",
+          "where": "On the backup board or on each backup circuit breaker.",
+          "clause": "AS/NZS 3000 · AS/NZS 4777.1 · AS/NZS 5139",
+          "tone": "danger"
+        }
+      ]
+    },
+    {
+      "id": "switchboard",
+      "title": "Switchboard stickers",
+      "where": "Main switchboard, meter box, distribution boards and the backup board.",
+      "sampleAttachmentId": "att-sw-labels",
+      "stickers": [
+        {
+          "id": "multi-msb",
+          "name": "Multiple / alternative supply warning",
+          "wording": "WARNING: MULTIPLE SUPPLIES — ISOLATE ALL SUPPLIES BEFORE WORKING ON THIS SWITCHBOARD",
+          "where": "Main switchboard.",
+          "clause": "AS/NZS 4777.1 · AS/NZS 3000",
+          "tone": "danger"
+        },
+        {
+          "id": "multi-meter",
+          "name": "Multiple supply warning at the meter",
+          "wording": "WARNING: MULTIPLE SUPPLIES — ALTERNATIVE SUPPLY",
+          "where": "Meter box or metering position, where Western Power and AS/NZS 4777.1 require it.",
+          "clause": "AS/NZS 4777.1 · Western Power",
+          "tone": "danger"
+        },
+        {
+          "id": "ms-normal",
+          "name": "Main switch — normal supply",
+          "wording": "MAIN SWITCH (NORMAL SUPPLY)",
+          "where": "On the main switch for the grid supply.",
+          "clause": "AS/NZS 3000 · AS/NZS 4777.1",
+          "tone": "danger"
+        },
+        {
+          "id": "ms-inverter",
+          "name": "Main switch — inverter supply",
+          "wording": "MAIN SWITCH (INVERTER SUPPLY)",
+          "where": "On the main switch for the inverter supply.",
+          "clause": "AS/NZS 4777.1",
+          "tone": "danger"
+        },
+        {
+          "id": "ms-battery",
+          "name": "Main switch — battery / alternative supply",
+          "wording": "MAIN SWITCH (BATTERY SUPPLY)",
+          "where": "On the battery or alternative-supply main switch, where that switch is separate.",
+          "clause": "AS/NZS 4777.1 · AS/NZS 5139",
+          "tone": "danger",
+          "when": [
+            "battery"
+          ]
+        },
+        {
+          "id": "shutdown-msb",
+          "name": "Shutdown procedure",
+          "wording": "SHUTDOWN PROCEDURE",
+          "where": "Displayed at the main switchboard.",
+          "clause": "AS/NZS 5033 · AS/NZS 4777.1 · AS/NZS 5139",
+          "tone": "danger"
+        },
+        {
+          "id": "emergency-services",
+          "name": "Emergency services information",
+          "wording": "PV AND BATTERY EMERGENCY INFORMATION",
+          "where": "At the main switchboard or meter. State DC voltage and where the isolators are, as AS/NZS 5033 requires for emergency services.",
+          "clause": "AS/NZS 5033:2021",
+          "tone": "danger"
+        },
+        {
+          "id": "dc-cable",
+          "name": "DC cable identification",
+          "wording": "SOLAR DC",
+          "where": "Along PV DC conduits and cable runs where the cable is not obvious.",
+          "clause": "AS/NZS 5033:2021",
+          "tone": "info",
+          "when": [
+            "pv"
+          ]
+        },
+        {
+          "id": "backup-board",
+          "name": "Backup circuit labels",
+          "wording": "BACKUP CIRCUIT",
+          "where": "On backup circuits at the distribution board or backup board.",
+          "clause": "AS/NZS 3000 · AS/NZS 4777.1",
+          "tone": "danger"
+        }
+      ]
+    }
+  ]
+}

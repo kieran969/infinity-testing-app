@@ -1,0 +1,26 @@
+[
+  {
+    "id": "inverter",
+    "title": "Inverter data plate",
+    "prompt": "Photograph the inverter nameplate so make, model, serial, kW and phase count can be read. One photo is enough if the whole plate is sharp. Add another if the serial is on a second label.",
+    "sampleAttachmentId": "att-inv-plate"
+  },
+  {
+    "id": "battery",
+    "title": "Battery data plate",
+    "prompt": "Photograph the battery nameplate: make, model, serial, kWh and nominal voltage.",
+    "when": [
+      "battery"
+    ],
+    "sampleAttachmentId": "att-bat-plate"
+  },
+  {
+    "id": "panel",
+    "title": "Panel data plate",
+    "prompt": "Photograph one module data plate: make, model, Wp, Voc, Isc, Vmp and Imp.",
+    "when": [
+      "pv"
+    ],
+    "sampleAttachmentId": "att-pan-plate"
+  }
+]

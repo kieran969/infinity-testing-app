@@ -1,0 +1,195 @@
+import { flattenFields, signageFor, type FlatField } from "./load";
+import type { FieldDef, FieldValue, SheetDraft, SignageSectionState } from "./types";
+
+export type Issue = {
+  id: string;
+  sectionId: string;
+  sectionTitle: string;
+  label: string;
+  message: string;
+  kind: "missing" | "warning" | "confirm";
+};
+
+function siblingValue(values: Record<string, FieldValue | undefined>, flat: FlatField, fieldId: string): string {
+  const id = flat.repeatIndex ? `s${flat.repeatIndex}.${fieldId}` : fieldId;
+  return values[id]?.value ?? "";
+}
+
+export function rangeWarning(field: FieldDef, raw: string, expectedRaw?: string): string | null {
+  if (raw.trim() === "") return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return null;
+  if (field.minOk != null && n < field.minOk) {
+    return `Below ${field.minOk}${field.unit ? " " + field.unit : ""}`;
+  }
+  if (field.maxOk != null && n > field.maxOk) {
+    return `Above ${field.maxOk}${field.unit ? " " + field.unit : ""}`;
+  }
+  if (field.tolerancePercent != null && field.expectedField && expectedRaw) {
+    const exp = Number(expectedRaw);
+    if (Number.isFinite(exp) && exp !== 0) {
+      const diff = (Math.abs(n - exp) / Math.abs(exp)) * 100;
+      if (diff > field.tolerancePercent) {
+        return `${diff.toFixed(1)}% from expected ${exp}${field.unit ? " " + field.unit : ""} (limit ${field.tolerancePercent}%)`;
+      }
+    }
+  }
+  return null;
+}
+
+function isFilled(field: FieldDef, value: FieldValue | undefined): boolean {
+  const v = value?.value?.trim() ?? "";
+  if (field.type === "passfail") {
+    if (v === "pass" || v === "fail") return true;
+    if (v === "na" && field.allowNa) return !!value?.naReason?.trim();
+    return false;
+  }
+  if (field.type === "signature") return v.startsWith("data:image");
+  if (v === "na" && field.allowNa) return !!value?.naReason?.trim();
+  return v.length > 0;
+}
+
+export function issuesForDraft(draft: Pick<SheetDraft, "templateId" | "values" | "signage">, vision: "none" | "mock" | "openai" | "anthropic"): Issue[] {
+  const issues: Issue[] = [];
+  const flats = flattenFields(draft.templateId, draft.values);
+  let anyFail = false;
+  let anyWarn = false;
+
+  for (const flat of flats) {
+    const value = draft.values[flat.id];
+    const label = flat.repeatIndex ? `${flat.section.repeat?.label || "Item"} ${flat.repeatIndex} — ${flat.field.label}` : flat.field.label;
+    if (flat.field.required && !isFilled(flat.field, value)) {
+      issues.push({
+        id: flat.id,
+        sectionId: flat.section.id,
+        sectionTitle: flat.section.title,
+        label,
+        message: flat.field.allowNa ? "Enter a value, Pass/Fail, or N/A with a reason." : "Required.",
+        kind: "missing",
+      });
+    }
+    if (value?.source && value.confirmed !== true && (value.value || "").trim() !== "") {
+      issues.push({
+        id: flat.id,
+        sectionId: flat.section.id,
+        sectionTitle: flat.section.title,
+        label,
+        message: "Prefilled — confirm or correct it.",
+        kind: "confirm",
+      });
+    }
+    if (flat.field.type === "passfail" && value?.value === "fail") {
+      anyFail = true;
+      if (flat.field.failNote && !value.note?.trim()) {
+        issues.push({
+          id: flat.id,
+          sectionId: flat.section.id,
+          sectionTitle: flat.section.title,
+          label,
+          message: "Add a note for this fail.",
+          kind: "missing",
+        });
+      }
+    }
+    if (flat.field.noteRequired && (value?.value === "pass" || value?.value === "fail") && !value.note?.trim()) {
+      issues.push({
+        id: flat.id,
+        sectionId: flat.section.id,
+        sectionTitle: flat.section.title,
+        label,
+        message: "A note is required for this check.",
+        kind: "missing",
+      });
+    }
+    if (flat.field.type === "number" && value?.value && value.value !== "na") {
+      const expected = flat.field.expectedField
+        ? siblingValue(draft.values, flat, flat.field.expectedField)
+        : undefined;
+      const warn = rangeWarning(flat.field, value.value, expected);
+      if (warn) {
+        anyWarn = true;
+        issues.push({
+          id: flat.id,
+          sectionId: flat.section.id,
+          sectionTitle: flat.section.title,
+          label,
+          message: warn,
+          kind: "warning",
+        });
+      }
+    }
+  }
+
+  for (const section of signageFor(draft.templateId)) {
+    const state: SignageSectionState | undefined = draft.signage[section.id];
+    const base = {
+      id: `signage.${section.id}`,
+      sectionId: "signage",
+      sectionTitle: "Mandatory signage & labels",
+      label: section.title,
+    };
+    if (vision === "none" || state?.fallbackManual) {
+      if (state?.manualNa) {
+        if (!state.manualNote?.trim()) {
+          issues.push({ ...base, message: "N/A needs a reason.", kind: "missing" });
+        }
+      } else if (!state?.manualTick && !state?.manualNote?.trim()) {
+        issues.push({
+          ...base,
+          message: "Tick the section once the labels are in place, or record a note / N/A reason.",
+          kind: "missing",
+        });
+      }
+    } else if (!state?.ai) {
+      if (state?.manualNa && state.manualNote?.trim()) continue;
+      issues.push({ ...base, message: "Check the photos, or mark N/A with a reason.", kind: "missing" });
+    } else if (state.ai.overall === "needs_attention" && !state.overrideNote?.trim()) {
+      issues.push({
+        ...base,
+        message: "Needs attention — add an override note or fix the labels and check again.",
+        kind: "missing",
+      });
+    }
+  }
+
+  const overall = draft.values.overallResult?.value;
+  const defects = draft.values.defects?.value?.trim() ?? "";
+  if (overall === "pass" && anyFail) {
+    issues.push({
+      id: "overallResult",
+      sectionId: "completion",
+      sectionTitle: "Result, defects and signature",
+      label: "Overall result",
+      message: "A test is Fail. Overall result cannot be Pass.",
+      kind: "missing",
+    });
+  }
+  if ((overall === "fail" || anyFail || anyWarn) && defects.length === 0) {
+    issues.push({
+      id: "defects",
+      sectionId: "completion",
+      sectionTitle: "Result, defects and signature",
+      label: "Defects and comments",
+      message: anyFail || overall === "fail"
+        ? "Record the defects before saving."
+        : "A reading is outside the flagged range. Comment on it, or correct the value.",
+      kind: "missing",
+    });
+  }
+  if (overall === "pass" && !anyFail && !anyWarn && defects.length === 0) {
+    issues.push({
+      id: "defects",
+      sectionId: "completion",
+      sectionTitle: "Result, defects and signature",
+      label: "Defects and comments",
+      message: "Write None if there are no defects.",
+      kind: "missing",
+    });
+  }
+
+  return issues;
+}
+
+export function blockingIssues(issues: Issue[]): Issue[] {
+  return issues.filter((i) => i.kind === "missing" || i.kind === "confirm");
+}

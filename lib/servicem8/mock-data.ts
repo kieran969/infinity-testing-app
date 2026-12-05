@@ -1,0 +1,111 @@
+import type { AttachmentRecord, JobRecord, NoteRecord } from "./types";
+
+export const SAMPLE_DESCRIPTION = `Install 6.6 kW solar PV system with battery.
+15 x Jinko Tiger Neo JKM440N-54HL4 440W panels.
+2 strings (8 + 7).
+Inverter: Fronius Primo GEN24 6.0 Plus, single phase, 6.0 kW.
+Battery: BYD Battery-Box Premium HVS 10.2, 10.24 kWh.
+NMI 8001122334.
+Meter number MTR44821.
+Export limit 5 kW.
+Electrician: Alex Morgan
+Licence: EW184422
+CEC accreditation: A184422
+Backup circuits: fridge, lighting, power circuit 4.`;
+
+export const SAMPLE_READINGS = `Preliminary test readings:
+String 1 polarity pass, Voc 308.4 V, Isc 13.6 A, IR+ 200 MΩ, IR- 180 MΩ, test 500 V.
+String 2 polarity pass, Voc 258.0 V, Isc 13.5 A, IR+ 200 MΩ, IR- 190 MΩ.
+Main earth 0.18 ohm. Bonding 0.12 ohm. PE continuity 0.21 ohm. Array frame 0.16 ohm.
+AC IR 250 MΩ at 500 V.
+RCD 30 mA type A, trip 24 ms, push-button pass.
+Zs 0.42 ohm.
+Anti-islanding disconnect 420 ms.
+Switchover 38 ms.
+Neutral continuity 0.08 ohm. MEN link 0.05 ohm.
+SOC 86%.
+Firmware 1.28.4-0
+Monitoring online.
+Australia A settings.`;
+
+const mainJob: JobRecord = {
+  uuid: "job-10482",
+  jobNumber: "10482",
+  status: "Work Order",
+  address: "14 Banksia Court, Scarborough WA 6019",
+  description: SAMPLE_DESCRIPTION,
+  companyName: "Sample: Banksia Court Residence",
+  companyUuid: "co-banksia",
+};
+
+export const MOCK_JOBS: JobRecord[] = [
+  mainJob,
+  {
+    uuid: "job-10490",
+    jobNumber: "10490",
+    status: "Work Order",
+    address: "8 Quokka Lane, Hamilton Hill WA 6163",
+    description: "Solar only. 20 x Trina Vertex S+ 430W panels. Inverter: Sungrow SG8.0RS, single phase, 8.0 kW. NMI 8001999888. Export limit 5 kW.",
+    companyName: "Sample: Quokka Lane Office",
+    companyUuid: "co-quokka",
+  },
+  {
+    uuid: "job-10502",
+    jobNumber: "10502",
+    status: "Work Order",
+    address: "3 Jarrah Street, Fremantle WA 6160",
+    description: "Battery only retrofit. Battery: Tesla Powerwall 3, 13.5 kWh. Inverter: Tesla Powerwall 3, single phase, 11.0 kW. NMI 8001555099. Backup circuits: lighting and fridge.",
+    companyName: "Sample: Jarrah Street House",
+    companyUuid: "co-jarrah",
+  },
+];
+
+export const MOCK_NOTES: Record<string, NoteRecord[]> = {
+  "job-10482": [
+    {
+      uuid: "note-scope",
+      createDate: "2026-12-01T01:12:00Z",
+      note: SAMPLE_DESCRIPTION,
+    },
+    {
+      uuid: "note-readings",
+      createDate: "2026-12-05T00:40:00Z",
+      note: SAMPLE_READINGS,
+    },
+  ],
+  "job-10490": [
+    {
+      uuid: "note-10490",
+      createDate: "2026-12-02T03:00:00Z",
+      note: "Solar only. 20 x Trina Vertex S+ 430W panels. 2 strings (10 + 10). Inverter: Sungrow SG8.0RS, single phase, 8.0 kW. NMI 8001999888. Export limit 5 kW.",
+    },
+  ],
+  "job-10502": [
+    {
+      uuid: "note-10502",
+      createDate: "2026-12-03T04:10:00Z",
+      note: "Battery only. Battery: Tesla Powerwall 3, 13.5 kWh. Inverter: Tesla Powerwall 3, single phase, 11.0 kW. NMI 8001555099. Backup circuits: lighting and fridge.",
+    },
+  ],
+};
+
+export const MOCK_ATTACHMENTS: Record<string, AttachmentRecord[]> = {
+  "job-10482": [
+    { uuid: "att-inv-plate", name: "inverter-nameplate.png", fileType: "png", contentType: "image/png" },
+    { uuid: "att-bat-plate", name: "battery-nameplate.png", fileType: "png", contentType: "image/png" },
+    { uuid: "att-pan-plate", name: "panel-nameplate.png", fileType: "png", contentType: "image/png" },
+    { uuid: "att-inv-labels", name: "inverter-labels.png", fileType: "png", contentType: "image/png" },
+    { uuid: "att-bat-labels", name: "battery-labels.png", fileType: "png", contentType: "image/png" },
+    { uuid: "att-sw-labels", name: "switchboard-labels.png", fileType: "png", contentType: "image/png" },
+  ],
+  "job-10490": [],
+  "job-10502": [],
+};
+
+export function attachmentFile(uuid: string): string | undefined {
+  for (const list of Object.values(MOCK_ATTACHMENTS)) {
+    const found = list.find((a) => a.uuid === uuid);
+    if (found) return found.name;
+  }
+  return undefined;
+}
