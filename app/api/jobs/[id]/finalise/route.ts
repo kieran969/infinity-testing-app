@@ -11,7 +11,7 @@ import { createJobNote, downloadAttachment, getJob, saveSheetToJob, uploadAttach
 import { buildEnoticePack, nocNote } from "@/lib/forms/enotice";
 import { renderEscDraft, renderLodgementPack } from "@/lib/pdf/noc";
 import type { FieldValue, SignageSectionState } from "@/lib/sheets/types";
-import { submitWarrantyClaim } from "@/lib/warranty/flow";
+import { loadBrandTable, submitWarrantyClaim } from "@/lib/warranty/flow";
 
 /** Data plate photos for the report. Photos already on the job are fetched (at most 4, to stay inside the request budget). */
 async function platePhotosFor(photos: ReportPhoto[]): Promise<ReportPhoto[]> {
@@ -48,6 +48,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     if (!template) return Response.json({ error: "Unknown template." }, { status: 400 });
     const values = body.values || {};
     const signage = body.signage || {};
+    if (template.id === "warranty-claim") await loadBrandTable();
     const issues = blockingIssues(issuesForDraft({ templateId: template.id, values, signage }, visionMode()));
     if (issues.length) {
       return Response.json({ error: "The sheet still has items to finish.", issues }, { status: 422 });

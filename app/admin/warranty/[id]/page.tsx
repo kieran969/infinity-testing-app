@@ -6,7 +6,7 @@ import { Header } from "@/components/Header";
 import { api } from "@/lib/client/fetch";
 import { perthDay, perthTime } from "@/lib/timesheets/time";
 
-type Entry = { id: number; at: string; state: string; note: string; actor: string; rma: string | null; tracking: string | null; eta: string | null; invoice_ref: string | null; servicem8: Record<string, unknown> | null };
+type Entry = { id: number; at: string; state: string; note: string; actor: string; rma: string | null; tracking: string | null; eta: string | null; invoice_ref: string | null; next_action: string | null; servicem8: Record<string, unknown> | null };
 type View = {
   id: string;
   status: string;
@@ -19,6 +19,8 @@ type View = {
   invoiceRef: string | null;
   businessDaysSinceUpdate: number;
   overdue: boolean;
+  isTest: boolean;
+  nextAction: string | null;
   links: { pdf: string | null; json: string | null };
   claim: {
     customer: { name: string; preferredChannel: string };
@@ -62,6 +64,7 @@ export default function WarrantyClaimPage() {
         {error && <p className="border-2 border-danger bg-red-50 text-danger font-bold p-3">{error}</p>}
         {view && c && (
           <>
+            {view.isTest && <p className="mb-2 bg-amber-400 px-2 py-1 font-bold">TEST CLAIM: fake data, never written to ServiceM8</p>}
             <h1 className="text-2xl font-bold leading-tight">
               Job {view.jobNumber}: {c.equipment.brand} {c.equipment.model}
             </h1>
@@ -116,6 +119,12 @@ export default function WarrantyClaimPage() {
                 {view.rma || "-"} / {view.tracking || "-"}
                 {view.eta ? ` · ETA ${view.eta}` : ""}
               </dd>
+              {view.nextAction && (
+                <>
+                  <dt className="text-muted">Next action</dt>
+                  <dd className="font-bold">{view.nextAction}</dd>
+                </>
+              )}
               {c.brandRoute && (
                 <>
                   <dt className="text-muted">Route</dt>
@@ -150,10 +159,21 @@ export default function WarrantyClaimPage() {
                   </p>
                   {h.note && <p className="text-sm">{h.note}</p>}
                   <p className="text-sm">
-                    {[h.rma && `RMA ${h.rma}`, h.tracking && `Tracking ${h.tracking}`, h.eta && `ETA ${h.eta}`, h.invoice_ref && `Invoice ${h.invoice_ref}`].filter(Boolean).join(" · ")}
+                    {[h.rma && `RMA ${h.rma}`, h.tracking && `Tracking ${h.tracking}`, h.eta && `ETA ${h.eta}`, h.invoice_ref && `Invoice ${h.invoice_ref}`, h.next_action && `Next: ${h.next_action}`].filter(Boolean).join(" · ")}
                   </p>
                   {h.servicem8 && (
-                    <p className="text-xs text-muted">ServiceM8: {h.servicem8.noteUuid ? "diary note added" : h.servicem8.noteError ? `note failed (${String(h.servicem8.noteError)})` : "-"}{h.servicem8.mode === "mock" ? " (mock)" : ""}</p>
+                    <p className="text-xs text-muted">
+                      ServiceM8:{" "}
+                      {h.servicem8.mode === "test"
+                        ? "TEST, not written (would write: diary note" + ((h.servicem8.wouldWrite as { job?: unknown })?.job ? ", job fields" : "") + ")"
+                        : h.servicem8.noteUuid
+                          ? "diary note added"
+                          : h.servicem8.noteError
+                            ? `note failed (${String(h.servicem8.noteError)})`
+                            : "-"}
+                      {h.servicem8.mode === "mock" ? " (mock)" : ""}
+                      {h.servicem8.webhook ? ` · webhook ${String((h.servicem8.webhook as { status?: number }).status ?? "error")}` : ""}
+                    </p>
                   )}
                 </li>
               ))}

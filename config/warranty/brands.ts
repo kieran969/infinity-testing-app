@@ -265,10 +265,80 @@ export const WARRANTY_BRANDS: WarrantyBrand[] = [
   },
 ];
 
+export const EVIDENCE_LABELS: Record<EvidenceKey, string> = {
+  proofOfPurchase: "Proof of purchase / warranty certificate",
+  firmware: "Firmware versions + photo of the about screen",
+  internalPhoto: "Internal photo, covers off",
+  wholeUnitPhoto: "Whole unit and surroundings photo",
+  arrayDetails: "PV array details (panels, strings, per MPPT)",
+  installLocation: "Install location (indoor/outdoor, cover, clearance)",
+  stringTests: "Every string Voc + IR",
+  acTerminalPhoto: "AC terminal voltage + photo",
+  nePhoto: "N-E continuity + photo",
+  vdcDisconnected: "VDC with all strings disconnected",
+  commissioningReport: "Signed commissioning report",
+};
+
+/** Brand rows as JSON (match is a regex source string), for the server-side override upload. */
+export type BrandJson = Omit<WarrantyBrand, "match"> & { match: string };
+
+let overrides: WarrantyBrand[] | null = null;
+
+/** Server-side brand table (uploaded by the office, stored in the Durable Object). Rows replace the built-in row with the same key; new keys are added. */
+export function setBrandOverrides(rows: BrandJson[] | null): void {
+  if (!rows?.length) {
+    overrides = null;
+    return;
+  }
+  overrides = rows.flatMap((r) => {
+    try {
+      // Fields left out keep the built-in value (e.g. a row without "evidence" keeps the built-in evidence list).
+      return [{ ...r, match: new RegExp(r.match, "i") } as WarrantyBrand];
+    } catch {
+      return [];
+    }
+  });
+}
+
+export function activeBrands(): WarrantyBrand[] {
+  if (!overrides) return WARRANTY_BRANDS;
+  const byKey = new Map(WARRANTY_BRANDS.map((b) => [b.key, b]));
+  for (const o of overrides) {
+    const base = byKey.get(o.key);
+    const defined = Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+    byKey.set(o.key, { evidence: [], claimWindowDays: null, claimWindowText: "", termYears: null, termText: "", preApproval: false, labour: "", route: "", sources: [], ...(base || {}), ...defined } as WarrantyBrand);
+  }
+  return [...byKey.values()];
+}
+
 export function brandFor(make: string | undefined): WarrantyBrand | undefined {
   const m = (make || "").trim();
   if (!m) return undefined;
-  return WARRANTY_BRANDS.find((b) => b.match.test(m));
+  return activeBrands().find((b) => b.match.test(m));
+}
+
+/** Validates an uploaded brand table. Returns issues (empty = OK). */
+export function brandJsonIssues(rows: unknown): Record<string, string> {
+  const issues: Record<string, string> = {};
+  if (!Array.isArray(rows)) return { brands: "Expected an array of brand rows." };
+  const keys = new Set(Object.keys(EVIDENCE_LABELS));
+  rows.forEach((r, i) => {
+    const row = r as Partial<BrandJson>;
+    const at = `brands[${i}]`;
+    if (!row || typeof row.key !== "string" || !/^[a-z0-9-]+$/.test(row.key)) issues[at] = "key: a-z, 0-9, -";
+    else if (typeof row.name !== "string" || typeof row.match !== "string") issues[at] = "name and match (regex string) are required";
+    else {
+      try {
+        new RegExp(row.match, "i");
+      } catch {
+        issues[at] = "match is not a valid regex";
+      }
+      for (const e of [...(row.evidence || []), ...(row.onRequest || [])]) if (!keys.has(e)) issues[at] = `unknown evidence key ${e}`;
+      if (row.claimWindowDays != null && !Number.isFinite(row.claimWindowDays)) issues[at] = "claimWindowDays must be a number or null";
+      if (row.termYears != null && !Number.isFinite(row.termYears)) issues[at] = "termYears must be a number or null";
+    }
+  });
+  return issues;
 }
 
 /** ServiceM8 ids (settings, not customer data). From notes/badge.json and notes/category.json, 5 Dec 2026. */

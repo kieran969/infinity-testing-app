@@ -1,8 +1,9 @@
-import { brandFor } from "@/config/warranty/brands";
+import { brandFor, EVIDENCE_LABELS } from "@/config/warranty/brands";
 import { MAX_STRINGS } from "@/config/forms/warranty-claim";
 import { company } from "@/config/company";
 import type { FieldValue } from "@/lib/sheets/types";
-import { auFromIso, claimedItem, eligibilityFor, isoFromAu, v, type Eligibility } from "./eligibility";
+import { auFromIso, claimedItem, eligibilityFor, isoFromAu, requiredEvidence, v, type Eligibility } from "./eligibility";
+import { warrantyCheck } from "@/config/forms/warranty-claim";
 
 type Values = Record<string, FieldValue | undefined>;
 
@@ -60,11 +61,13 @@ export function parseState(raw: unknown): ClaimState | null {
   return alias[t] || null;
 }
 
-export type ClaimPhoto = { slot: string; caption: string; photoId?: string; attachmentUuid?: string | null };
+export type ClaimPhoto = { slot: string; caption: string; photoId?: string; attachmentUuid?: string | null; url?: string | null };
 
 export type WarrantyClaimV1 = {
   schema: "infinity.warranty.v1";
   claimId: string;
+  /** Test claim (Office "Create test claim"): never written to ServiceM8. */
+  isTest: boolean;
   job: { uuid: string; number: string };
   customer: { name: string; contact: string; phone: string; email: string; preferredChannel: string };
   site: string;
@@ -73,6 +76,8 @@ export type WarrantyClaimV1 = {
   installDate: string;
   failureDate: string;
   attendanceDate: string;
+  /** Same as attendanceDate (the tech's visit). */
+  visitDate: string;
   tech: { name: string; ewLicence: string; saa: string };
   contractor: { name: string; licence: string };
   equipment: {
@@ -84,10 +89,10 @@ export type WarrantyClaimV1 = {
     ratedKw: string;
     phases: string;
     firmware: string;
-    monitoring: { platform: string; plant: string };
+    monitoring: { platform: string; plant: string; siteId: string; access: string };
     registered: string;
     inverter: { make: string; model: string; serial: string };
-    battery: { make: string; model: string; serial: string; kwh: string };
+    battery: { make: string; model: string; serial: string; serials: string[]; kwh: string };
     location: string;
     covered: string;
     clearance: string;
@@ -108,9 +113,11 @@ export type WarrantyClaimV1 = {
   photos: ClaimPhoto[];
   outcome: { action: string; safeToLeave: string; safeNote: string; customerTold: string; accessNotes: string; signedAt: string };
   eligibility: Eligibility;
+  /** Evidence the brand asks for, and whether the form has it. */
+  brandChecklist: { brand: string; complete: boolean; items: { key: string; label: string; provided: boolean }[] };
   eligibilityDetail: { summary: string; termYears: number | null; termNote: string; expiresOn: string | null; claimDeadline: string | null; warnings: string[] };
   brandRoute: { brand: string; route: string; claimWindow: string; preApproval: boolean; returnRule: string; labour: string; sources: string[] } | null;
-  files: { pdf: string; json: string; pdfAttachmentUuid?: string; jsonAttachmentUuid?: string };
+  files: { pdf: string; json: string; pdfAttachmentUuid?: string; jsonAttachmentUuid?: string; pdfUrl?: string; jsonUrl?: string };
   status: "submitted";
   history: [];
   createdAt: string;
@@ -151,8 +158,34 @@ export function claimJsonName(jobNumber: string): string {
   return `Warranty-Claim-${jobNumber.replace(/[^A-Za-z0-9_-]+/g, "") || "JOB"}.json`;
 }
 
+const CHECK_IDS: Record<string, string[]> = {
+  proofOfPurchase: ["photo.proof"],
+  firmware: ["firmware", "photo.firmware"],
+  internalPhoto: ["photo.internal"],
+  wholeUnitPhoto: ["photo.wholeUnit"],
+  arrayDetails: ["panelMake", "panelQty", "stringLayout"],
+  installLocation: ["location", "covered", "clearance"],
+  stringTests: [],
+  acTerminalPhoto: ["acVoltage", "photo.acTerminal"],
+  nePhoto: ["neContinuity", "photo.ne"],
+  vdcDisconnected: ["vdcDisconnected"],
+  commissioningReport: ["photo.commissioning"],
+};
+
+export function brandChecklist(values: Values, today: string): WarrantyClaimV1["brandChecklist"] {
+  const brand = brandFor(claimedItem(values).make);
+  const open = new Set(warrantyCheck(values, today).map((i) => i.id));
+  const items = [...requiredEvidence(values)].map((key) => {
+    const ids = CHECK_IDS[key] || [];
+    const provided = key === "stringTests" ? ![...open].some((id) => /^s\d+\.|^irVoltage$/.test(id)) : ids.every((id) => !open.has(id));
+    return { key, label: EVIDENCE_LABELS[key as keyof typeof EVIDENCE_LABELS] || key, provided };
+  });
+  return { brand: brand?.name || claimedItem(values).make, complete: items.every((i) => i.provided), items };
+}
+
 export function buildClaim(input: {
   claimId: string;
+  isTest?: boolean;
   job: { uuid: string; jobNumber: string; address: string; companyName: string };
   values: Values;
   photos: ClaimPhoto[];
@@ -180,6 +213,7 @@ export function buildClaim(input: {
   return {
     schema: "infinity.warranty.v1",
     claimId: input.claimId,
+    isTest: !!input.isTest,
     job: { uuid: input.job.uuid, number: input.job.jobNumber },
     customer: {
       name: v(values, "clientName") || input.job.companyName,
@@ -194,6 +228,7 @@ export function buildClaim(input: {
     installDate: isoFromAu(v(values, "installDate")),
     failureDate: isoFromAu(v(values, "failureDate")),
     attendanceDate: isoFromAu(v(values, "attendanceDate")),
+    visitDate: isoFromAu(v(values, "attendanceDate")),
     tech: { name: v(values, "techName"), ewLicence: v(values, "techLicence"), saa: v(values, "techSaa") },
     contractor: { name: "Infinity Electrical & Solar Pty Ltd", licence: company.contractorLicence },
     equipment: {
@@ -205,10 +240,16 @@ export function buildClaim(input: {
       ratedKw: item.type === "Battery" ? "" : v(values, "inverterKw"),
       phases: v(values, "inverterPhases"),
       firmware: v(values, "firmware"),
-      monitoring: { platform: v(values, "monitoring"), plant: v(values, "plantName") },
+      monitoring: { platform: v(values, "monitoring"), plant: v(values, "plantName"), siteId: v(values, "plantName"), access: v(values, "monitoringAccess") },
       registered: v(values, "registered"),
       inverter: { make: v(values, "inverterMake"), model: v(values, "inverterModel"), serial: v(values, "inverterSerial") },
-      battery: { make: v(values, "batteryMake"), model: v(values, "batteryModel"), serial: v(values, "batterySerial"), kwh: v(values, "batteryKwh") },
+      battery: {
+        make: v(values, "batteryMake"),
+        model: v(values, "batteryModel"),
+        serial: v(values, "batterySerial"),
+        serials: v(values, "batterySerial").split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean),
+        kwh: v(values, "batteryKwh"),
+      },
       location: v(values, "location"),
       covered: v(values, "covered"),
       clearance: v(values, "clearance"),
@@ -244,6 +285,7 @@ export function buildClaim(input: {
       signedAt: v(values, "signedAt"),
     },
     eligibility: e.eligibility,
+    brandChecklist: brandChecklist(values, input.today),
     eligibilityDetail: { summary: e.summary, termYears: e.termYears, termNote: e.termNote, expiresOn: e.expiresOn || null, claimDeadline: e.claimDeadline || null, warnings: e.warnings },
     brandRoute: brand
       ? { brand: brand.name, route: brand.route, claimWindow: brand.claimWindowText, preApproval: brand.preApproval, returnRule: brand.returnRule || "", labour: brand.labour, sources: brand.sources }
@@ -274,7 +316,7 @@ export function submitNote(claim: WarrantyClaimV1): string {
   return lines.join("\n");
 }
 
-export type StatusInput = { state: ClaimState; note?: string; rma?: string; tracking?: string; eta?: string; invoice_ref?: string };
+export type StatusInput = { state: ClaimState; note?: string; rma?: string; tracking?: string; eta?: string; invoice_ref?: string; next_action?: string };
 
 export function statusNote(claim: { claimId: string; equipment: { brand: string; model: string; serial: string } }, s: StatusInput, actor: string): string {
   const e = claim.equipment;
@@ -285,6 +327,7 @@ export function statusNote(claim: { claimId: string; equipment: { brand: string;
     s.tracking ? `Tracking ${s.tracking}.` : "",
     s.eta ? `ETA ${s.eta}.` : "",
     s.invoice_ref ? `Invoice ref ${s.invoice_ref}.` : "",
+    s.next_action ? `Next: ${s.next_action}` : "",
     s.state === "delivered" ? "Office: book the return install." : "",
   ].filter(Boolean);
   return `${parts.join(" ")}\n(${actor}, claim ${claim.claimId.slice(0, 8)})`;

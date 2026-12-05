@@ -19,6 +19,13 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS warranty_claims_status ON warranty_claims(status)`,
   `CREATE INDEX IF NOT EXISTS warranty_history_claim ON warranty_history(claim_id, id)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS warranty_history_event ON warranty_history(claim_id, event_id)`,
+  `CREATE TABLE IF NOT EXISTS warranty_brands (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL, updated_at TEXT, updated_by TEXT)`,
+];
+/** Columns added after the first deploy (tables already exist on live). */
+const ADD_COLUMNS = [
+  `ALTER TABLE warranty_claims ADD COLUMN is_test INTEGER DEFAULT 0`,
+  `ALTER TABLE warranty_claims ADD COLUMN next_action TEXT`,
+  `ALTER TABLE warranty_history ADD COLUMN next_action TEXT`,
 ];
 
 export const MAX_PHOTO_B64 = 1_500_000;
@@ -35,6 +42,7 @@ export type HistoryEntry = {
   tracking: string | null;
   eta: string | null;
   invoice_ref: string | null;
+  next_action: string | null;
   event_id: string | null;
   /** What was written to ServiceM8 for this entry (note uuid, PO, badge), or why not. */
   servicem8: Record<string, unknown> | null;
@@ -54,6 +62,8 @@ export type ClaimRecord = {
   tracking: string | null;
   eta: string | null;
   invoiceRef: string | null;
+  nextAction: string | null;
+  isTest: boolean;
   createdAt: string;
   updatedAt: string;
   createdBy: string;
@@ -76,6 +86,14 @@ const parse = <T,>(v: SqlVal, fallback: T): T => {
 export class WarrantyCore {
   constructor(private sql: SqlLike, private clock: () => Date = () => new Date()) {
     for (const q of SCHEMA) this.sql.run(q);
+    const have = new Set([
+      ...this.sql.all(`PRAGMA table_info(warranty_claims)`).map((r) => `warranty_claims.${r.name}`),
+      ...this.sql.all(`PRAGMA table_info(warranty_history)`).map((r) => `warranty_history.${r.name}`),
+    ]);
+    for (const q of ADD_COLUMNS) {
+      const [, table, col] = q.match(/ALTER TABLE (\w+) ADD COLUMN (\w+)/)!;
+      if (!have.has(`${table}.${col}`)) this.sql.run(q);
+    }
   }
 
   private now(): string {
@@ -93,6 +111,7 @@ export class WarrantyCore {
       tracking: (r.tracking as string) || null,
       eta: (r.eta as string) || null,
       invoice_ref: (r.invoice_ref as string) || null,
+      next_action: (r.next_action as string) || null,
       event_id: (r.event_id as string) || null,
       servicem8: parse<Record<string, unknown> | null>(r.sm8, null),
     }));
@@ -113,6 +132,8 @@ export class WarrantyCore {
       tracking: (r.tracking as string) || null,
       eta: (r.eta as string) || null,
       invoiceRef: (r.invoice_ref as string) || null,
+      nextAction: (r.next_action as string) || null,
+      isTest: Number(r.is_test) === 1,
       createdAt: str(r.created_at),
       updatedAt: str(r.updated_at),
       createdBy: str(r.created_by),
@@ -135,8 +156,8 @@ export class WarrantyCore {
     if (Object.keys(issues).length) throw new ValidationError(issues);
     const at = this.now();
     this.sql.run(
-      `INSERT INTO warranty_claims (id, job_uuid, job_number, status, brand, model, serial, customer, eligibility, data, created_at, updated_at, created_by)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO warranty_claims (id, job_uuid, job_number, status, brand, model, serial, customer, eligibility, data, created_at, updated_at, created_by, is_test)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       claim.claimId,
       claim.job.uuid,
       claim.job.number,
@@ -150,6 +171,7 @@ export class WarrantyCore {
       at,
       at,
       actor,
+      claim.isTest ? 1 : 0,
     );
     for (const p of photos) {
       this.sql.run(`INSERT OR REPLACE INTO warranty_photos (id, claim_id, slot, caption, mime, b64) VALUES (?,?,?,?,?,?)`, p.id, claim.claimId, p.slot, p.caption, p.mime, p.b64);
@@ -204,6 +226,7 @@ export class WarrantyCore {
       tracking: text("tracking", MAX_REF),
       eta: text("eta", MAX_REF),
       invoice_ref: text("invoice_ref", MAX_REF),
+      next_action: text("next_action", 500),
     };
     const eventId = text("event_id", 120) || null;
     if (state === "submitted") issues.state = "submitted is set by the app when the tech saves the form.";
@@ -221,7 +244,7 @@ export class WarrantyCore {
     if (!claim) throw Object.assign(new Error("Claim not found."), { status: 404 });
     const at = this.now();
     this.sql.run(
-      `INSERT INTO warranty_history (claim_id, at, state, note, actor, rma, tracking, eta, invoice_ref, event_id, sm8) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO warranty_history (claim_id, at, state, note, actor, rma, tracking, eta, invoice_ref, next_action, event_id, sm8) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
       id,
       at,
       input.state,
@@ -231,21 +254,35 @@ export class WarrantyCore {
       input.tracking || null,
       input.eta || null,
       input.invoice_ref || null,
+      input.next_action || null,
       eventId,
       sm8 ? JSON.stringify(sm8) : null,
     );
     this.sql.run(
-      `UPDATE warranty_claims SET status=?, rma=COALESCE(?, rma), tracking=COALESCE(?, tracking), eta=COALESCE(?, eta), invoice_ref=COALESCE(?, invoice_ref), updated_at=? WHERE id=?`,
+      `UPDATE warranty_claims SET status=?, rma=COALESCE(?, rma), tracking=COALESCE(?, tracking), eta=COALESCE(?, eta), invoice_ref=COALESCE(?, invoice_ref), next_action=COALESCE(?, next_action), updated_at=? WHERE id=?`,
       input.state,
       input.rma || null,
       input.tracking || null,
       input.eta || null,
       input.invoice_ref || null,
+      input.next_action || null,
       at,
       id,
     );
     const record = this.get(id)!;
     return { entry: record.history[record.history.length - 1], record };
+  }
+
+  /** Server-side brand table override (office upload). */
+  setBrands(rows: unknown[], actor: string): { count: number; updatedAt: string } {
+    const at = this.now();
+    this.sql.run(`INSERT OR REPLACE INTO warranty_brands (id, data, updated_at, updated_by) VALUES (1,?,?,?)`, JSON.stringify(rows), at, actor);
+    return { count: rows.length, updatedAt: at };
+  }
+
+  brands(): { rows: unknown[]; updatedAt: string | null } {
+    const r = this.sql.all(`SELECT data, updated_at FROM warranty_brands WHERE id=1`)[0];
+    return r ? { rows: parse<unknown[]>(r.data, []), updatedAt: str(r.updated_at) } : { rows: [], updatedAt: null };
   }
 
   photo(claimId: string, photoId: string): { mime: string; b64: string; slot: string } | null {

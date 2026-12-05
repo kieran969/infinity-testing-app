@@ -19,6 +19,9 @@ import { GET as oneGET } from "@/app/api/warranty/claims/[id]/route";
 import { POST as statusPOST } from "@/app/api/warranty/claims/[id]/status/route";
 import { GET as fileGET } from "@/app/api/warranty/claims/[id]/files/[file]/route";
 import { GET as weeklyGET } from "@/app/api/admin/timesheets/weekly/route";
+import { POST as testClaimPOST } from "@/app/api/admin/warranty/test-claim/route";
+import { POST as brandsPOST } from "@/app/api/admin/warranty/brands/route";
+import { brandFor, setBrandOverrides } from "@/config/warranty/brands";
 import type { FieldValue } from "@/lib/sheets/types";
 
 function sqlite(): SqlLike {
@@ -214,7 +217,8 @@ describe("claim submit + Warranty bot endpoints against a mocked ServiceM8", () 
     globalThis.fetch = realFetch;
     useLocalStore(null);
     useLocalWarranty(null);
-    for (const k of ["SERVICEM8_API_KEY", "SERVICEM8_API_BASE", "WARRANTY_BOT_TOKEN", "TIMESHEET_EXPORT_TOKEN", "STAFF_ACCOUNTS", "APP_SESSION_SECRET"]) delete process.env[k];
+    for (const k of ["SERVICEM8_API_KEY", "SERVICEM8_API_BASE", "WARRANTY_BOT_TOKEN", "TIMESHEET_EXPORT_TOKEN", "STAFF_ACCOUNTS", "APP_SESSION_SECRET", "WARRANTY_WEBHOOK_URL", "WARRANTY_WEBHOOK_SECRET", "APP_ORIGIN"]) delete process.env[k];
+    setBrandOverrides([]);
   });
 
   const fakeJob = { uuid: "job-uuid-1", jobNumber: "10520", address: "6 Wattle Way, Coogee WA 6166", companyName: "Sample: Wattle Way Residence" };
@@ -293,6 +297,102 @@ describe("claim submit + Warranty bot endpoints against a mocked ServiceM8", () 
     expect(view.claim.history.map((h) => h.state)).toEqual(["submitted", "received_by_bot", "rma_issued", "shipped", "delivered", "closed"]);
     expect(view.claim.history[5].actor).toBe("office:Kim Admin");
     expect((await oneGET(new Request("https://app.test/x", { headers: auth }), { params: Promise.resolve({ id: "nope" }) })).status).toBe(404);
+  });
+
+  it("webhook: skipped silently when unset; when set, POSTs exactly {claim_id, job_number, brand} with the bearer secret", async () => {
+    await submitWarrantyClaim(fakeJob, goodwe(), [], "sam-example", new Date(nowMs));
+    expect(calls.filter((c) => c.url.startsWith("https://hook.test/")).length).toBe(0);
+    process.env.WARRANTY_WEBHOOK_URL = "https://hook.test/abc";
+    process.env.WARRANTY_WEBHOOK_SECRET = "hook-secret-xyz";
+    const seen: { headers: Headers; body: string }[] = [];
+    const inner = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).startsWith("https://hook.test/")) {
+        seen.push({ headers: new Headers(init?.headers), body: String(init?.body) });
+        return new Response("", { status: 202 });
+      }
+      return inner(input, init);
+    }) as typeof fetch;
+    const { record } = await submitWarrantyClaim(fakeJob, goodwe({ inverterSerial: f("55000NSU000TES2") }), [], "sam-example", new Date(nowMs));
+    expect(seen.length).toBe(1);
+    expect(seen[0].headers.get("authorization")).toBe("Bearer hook-secret-xyz");
+    expect(JSON.parse(seen[0].body)).toEqual({ claim_id: record.id, job_number: "10520", brand: "GoodWe" });
+    const h = (await oneGET(new Request("https://app.test/x", { headers: auth }), { params: Promise.resolve({ id: record.id }) }).then((r) => r.json())) as { claim: { history: { servicem8: { webhook: { status: number } } }[] } };
+    expect(h.claim.history[0].servicem8.webhook.status).toBe(202);
+  });
+
+  it("claim JSON carries contact, install job, battery serials, monitoring, tech, visit date, brand checklist, photo/PDF urls", async () => {
+    process.env.APP_ORIGIN = "https://app.test";
+    const { record } = await submitWarrantyClaim(fakeJob, goodwe({ batterySerial: f("BAT1, BAT2"), plantName: f("SITE-9"), monitoringAccess: f("Installer access") }), [], "sam-example", new Date(nowMs));
+    const c = record.claim;
+    expect(c.customer.phone).toBe("0400 000 000");
+    expect(c.customer.email).toBe("alex.sample@example.com");
+    expect(c.installJob).toBe("9120");
+    expect(c.equipment.battery?.serials).toEqual(["BAT1", "BAT2"]);
+    expect(c.equipment.monitoring).toMatchObject({ siteId: "SITE-9", access: "Installer access" });
+    expect(c.tech.name).toBe("Sam Example");
+    expect(c.visitDate).toBe("2026-12-04");
+    expect(c.brandChecklist.brand).toBe("GoodWe");
+    expect(c.brandChecklist.items.length).toBeGreaterThan(0);
+    expect(c.files.pdfUrl).toBe(`https://app.test/api/warranty/claims/${record.id}/files/pdf`);
+    expect(c.files.pdfAttachmentUuid).toBeTruthy();
+    expect(c.photos[0].url).toBe(`https://app.test/api/warranty/claims/${record.id}/files/photo-p1`);
+    expect(c.isTest).toBe(false);
+  });
+
+  it("next_action is stored on the claim and the history entry", async () => {
+    const { record } = await submitWarrantyClaim(fakeJob, goodwe(), [], "sam-example", new Date(nowMs));
+    const res = await statusPOST(
+      new Request("https://app.test/x", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ state: "info_requested", note: "GoodWe wants a VOC photo.", next_action: "Tech to photo string 1 VOC" }) }),
+      { params: Promise.resolve({ id: record.id }) },
+    );
+    const j = (await res.json()) as { entry: { next_action: string }; claim: { nextAction: string } };
+    expect(j.entry.next_action).toBe("Tech to photo string 1 VOC");
+    expect(j.claim.nextAction).toBe("Tech to photo string 1 VOC");
+    const note = sm8Calls().filter((c) => c.url.endsWith("/note.json")).pop()!;
+    expect(String((note.body as { note: string }).note)).toMatch(/Next: Tech to photo string 1 VOC/);
+  });
+
+  it("TEST claim: admin only, no job, zero ServiceM8 calls (logs what would be written), labelled, webhook fires, PDF renders", async () => {
+    process.env.WARRANTY_WEBHOOK_URL = "https://hook.test/abc";
+    process.env.WARRANTY_WEBHOOK_SECRET = "hook-secret-xyz";
+    const staff = { cookie: `${cookieName()}=${sessionCookie(accountById("sam-example")!)}` };
+    expect((await testClaimPOST(new Request("https://app.test/x", { method: "POST", headers: staff }))).status).toBe(403);
+    const res = await testClaimPOST(new Request("https://app.test/x", { method: "POST", headers: admin() }));
+    expect(res.status).toBe(201);
+    const { claimId, jobNumber } = (await res.json()) as { claimId: string; jobNumber: string };
+    expect(jobNumber).toMatch(/^TEST-\d{4}$/);
+    const hook = calls.filter((c) => c.url.startsWith("https://hook.test/"));
+    expect(hook.length).toBe(1);
+    expect(hook[0].body).toEqual({ claim_id: claimId, job_number: jobNumber, brand: "GoodWe" });
+    const post = (body: unknown) =>
+      statusPOST(new Request("https://app.test/x", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body) }), { params: Promise.resolve({ id: claimId }) });
+    await post({ state: "received_by_bot" });
+    const rma = (await (await post({ state: "rma_issued", rma: "RMA-T1" })).json()) as { entry: { servicem8: { mode: string; wouldWrite: { note: string; job: unknown } } } };
+    expect(rma.entry.servicem8.mode).toBe("test");
+    expect(rma.entry.servicem8.wouldWrite.note).toMatch(/RMA-T1/);
+    expect(sm8Calls().length).toBe(0);
+    const list = (await (await listGET(new Request("https://app.test/api/warranty/claims?status=all", { headers: auth }))).json()) as { claims: { id: string; isTest: boolean; claim: { isTest: boolean } }[] };
+    expect(list.claims.find((c) => c.id === claimId)).toMatchObject({ isTest: true, claim: { isTest: true } });
+    const pdf = await fileGET(new Request("https://x/f", { headers: auth }), { params: Promise.resolve({ id: claimId, file: "pdf" }) });
+    expect(pdf.status).toBe(200);
+    expect(Buffer.from(new Uint8Array(await pdf.arrayBuffer()).slice(0, 4)).toString()).toBe("%PDF");
+  });
+
+  it("brand table upload: admin only, validated, then used by the claim checks", async () => {
+    const post = (body: unknown, headers = admin()) =>
+      brandsPOST(new Request("https://app.test/x", { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) }));
+    expect((await post({ brands: [{ key: "x" }] })).status).toBe(422);
+    const staff = { cookie: `${cookieName()}=${sessionCookie(accountById("sam-example")!)}` };
+    expect((await post({ brands: [] }, staff)).status).toBe(403);
+    const ok = await post({ brands: [{ key: "goodwe", name: "GoodWe", match: "goodwe", route: "rma", evidence: ["wholeUnitPhoto"], claimWindowDays: 14, termText: "5 yrs (uploaded)" }] });
+    expect(ok.status).toBe(200);
+    await submitWarrantyClaim(fakeJob, goodwe({ inverterSerial: f("55000NSU000TES3") }), [], "sam-example", new Date(nowMs));
+    expect(brandFor("GoodWe")?.claimWindowDays).toBe(14);
+    // A row without "evidence" keeps the built-in evidence list.
+    setBrandOverrides([{ key: "goodwe", name: "GoodWe", match: "goodwe", termText: "uploaded" } as never]);
+    expect(brandFor("GoodWe")?.evidence).toEqual(["wholeUnitPhoto", "arrayDetails", "installLocation"]);
+    expect(brandFor("GoodWe")?.termText).toBe("uploaded");
   });
 
   it("claim PDF renders with photo pages", async () => {

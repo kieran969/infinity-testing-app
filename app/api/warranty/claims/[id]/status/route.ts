@@ -3,7 +3,7 @@ import { warrantyActor } from "@/lib/warranty/auth";
 import { claimView, postStatus } from "@/lib/warranty/flow";
 
 /**
- * POST /api/warranty/claims/:id/status {state, note?, rma?, tracking?, eta?, invoice_ref?, event_id?}
+ * POST /api/warranty/claims/:id/status {state, note?, rma?, tracking?, eta?, invoice_ref?, next_action?, event_id?}
  * Appends history, writes a ServiceM8 diary note on the claim's job, RMA → job PO field, badge off on closed,
  * office push on delivered. event_id makes a retry safe (same event_id = no second note).
  */

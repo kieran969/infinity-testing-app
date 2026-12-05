@@ -1,4 +1,4 @@
-import { brandFor, SM8_WARRANTY, WARRANTY_BRANDS } from "@/config/warranty/brands";
+import { brandFor, SM8_WARRANTY, activeBrands } from "@/config/warranty/brands";
 import { claimedItem, eligibilityFor, isoFromAu, requiredEvidence, v as val } from "@/lib/warranty/eligibility";
 import type { FieldDef, FieldValue, SectionDef, TemplateDef } from "@/lib/sheets/types";
 import { YES_NO } from "./helpers";
@@ -83,7 +83,7 @@ export const warrantySections: SectionDef[] = [
       { id: "inverterPhases", label: "Phases", type: "select", options: ["1", "3"] },
       { id: "batteryMake", label: "Battery make", type: "text", hint: "Hybrid / ESS: GoodWe asks for the battery too." },
       { id: "batteryModel", label: "Battery model", type: "text" },
-      { id: "batterySerial", label: "Battery serial", type: "text" },
+      { id: "batterySerial", label: "Battery serial(s)", type: "text", hint: "Several modules: separate with commas." },
       { id: "batteryKwh", label: "Battery capacity", type: "number", unit: "kWh" },
       { id: "itemMake", label: "Faulty item make", type: "text", showIf: ifItem(...OTHER_ITEMS) },
       { id: "itemModel", label: "Faulty item model", type: "text", showIf: ifItem(...OTHER_ITEMS) },
@@ -92,6 +92,7 @@ export const warrantySections: SectionDef[] = [
       photo("photo.firmware", "Firmware / about screen", "Photo of the about or status screen.", { photoPrompt: false }),
       { id: "monitoring", label: "Monitoring platform", type: "select", options: MONITORING },
       { id: "plantName", label: "Plant / site name or ID", type: "text" },
+      { id: "monitoringAccess", label: "Monitoring access", type: "choice", options: ["Installer access", "Customer to share", "No access", "Unknown"], hint: "Can we (and the manufacturer) see the plant remotely?" },
       { id: "registered", label: "Registered with the manufacturer?", type: "choice", options: ["Yes", "No", "Unknown"], required: true },
       { id: "panelMake", label: "Panel make", type: "text" },
       { id: "panelModel", label: "Panel model", type: "text" },
@@ -312,7 +313,7 @@ export const warrantyClaim: FormDefinition = {
   check: (values) => warrantyCheck(values),
   banners: (values, sectionId) => (["wc-equipment", "wc-fault", "wc-outcome"].includes(sectionId) ? warrantyBanners(values) : []),
   suggest: warrantySuggest,
-  assistantContext: `Manufacturer warranty claim for a faulty inverter, battery or component. Collect the evidence each brand asks for, check the warranty term and claim window, and record what was left on site. Brand table: ${WARRANTY_BRANDS.map(
+  assistantContext: `Manufacturer warranty claim for a faulty inverter, battery or component. Collect the evidence each brand asks for, check the warranty term and claim window, and record what was left on site. Brand table: ${activeBrands().map(
     (b) => `${b.name}: ${b.route} Evidence: ${[...b.evidence, ...(b.onRequest || []).map((e) => `${e} (on request)`)].join(", ") || "common fields"}. Window: ${b.claimWindowText} Term: ${b.termText}${b.preApproval ? " RMA before any swap." : ""}`,
   ).join(" | ")}`,
   noteTitle: "WARRANTY CLAIM submitted",

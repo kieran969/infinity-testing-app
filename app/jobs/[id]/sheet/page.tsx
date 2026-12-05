@@ -18,6 +18,7 @@ import { applyDemoFill } from "@/lib/demo-fill";
 import { flattenFields, getForm, isFormTemplate, sectionsFor, signageFor, stringCountFrom } from "@/lib/sheets/load";
 import { blockingIssues, issuesById, issuesForDraft, requiredProgress } from "@/lib/sheets/validate";
 import type { FieldValue, SheetDraft } from "@/lib/sheets/types";
+import { setBrandOverrides, type BrandJson } from "@/config/warranty/brands";
 
 function scribble(): string {
   const canvas = document.createElement("canvas");
@@ -53,6 +54,28 @@ export default function SheetPage() {
   const pendingFocus = useRef<string | null>(null);
   const draftRef = useRef<SheetDraft | null>(null);
   draftRef.current = draft;
+
+  // Warranty Claim: the office's brand table (server-side override), cached on the phone for offline use.
+  const [brandsVersion, setBrandsVersion] = useState(0);
+  useEffect(() => {
+    if (!draft || draft.templateId !== "warranty-claim") return;
+    try {
+      const cached = localStorage.getItem("warranty-brands");
+      if (cached) setBrandOverrides(JSON.parse(cached) as BrandJson[]);
+    } catch {}
+    fetch("/api/warranty/brands")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { rows?: BrandJson[] } | null) => {
+        if (!d) return;
+        setBrandOverrides(d.rows || []);
+        try {
+          localStorage.setItem("warranty-brands", JSON.stringify(d.rows || []));
+        } catch {}
+        setBrandsVersion((v) => v + 1);
+      })
+      .catch(() => undefined);
+  }, [draft?.templateId]);
+  void brandsVersion;
 
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get("t") || undefined;

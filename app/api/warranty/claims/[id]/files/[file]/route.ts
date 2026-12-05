@@ -2,6 +2,8 @@ import { guarded } from "@/lib/http";
 import { downloadAttachment } from "@/lib/servicem8/client";
 import { warrantyActor } from "@/lib/warranty/auth";
 import { wc } from "@/lib/warranty/store";
+import { renderWarrantyClaim } from "@/lib/pdf/warranty";
+import { PHOTO_SLOTS } from "@/lib/warranty/claim";
 
 /**
  * GET /api/warranty/claims/:id/files/{pdf|json|photo-<id>|att-<uuid>}
@@ -23,6 +25,16 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string;
     let uuid = "";
     let type = "application/octet-stream";
     let name = file;
+    if (file === "pdf" && !files.pdfAttachmentUuid) {
+      // Test claims (never on ServiceM8): the PDF is rebuilt from the stored claim and photos.
+      const photos = [];
+      for (const p of (record.claim.photos || []).filter((x) => x.photoId).slice(0, 12)) {
+        const got = await wc("photo", id, p.photoId!);
+        if (got) photos.push({ label: PHOTO_SLOTS.find(([s]) => s === p.slot)?.[1] || p.slot, caption: p.caption, dataUrl: `data:${got.mime};base64,${got.b64}` });
+      }
+      const pdf = await renderWarrantyClaim(record.claim, photos, undefined, new Date(record.createdAt));
+      return new Response(pdf as BodyInit, { headers: { ...headers, "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${files.pdf}"` } });
+    }
     if (file === "pdf") [uuid, type, name] = [files.pdfAttachmentUuid || "", "application/pdf", files.pdf];
     else if (file === "json") {
       // The JSON is rebuilt from the store (it also carries the history); no ServiceM8 read needed.
