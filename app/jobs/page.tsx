@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { clearStaffCache } from "@/lib/client/staff";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
@@ -85,6 +86,7 @@ export default function JobsPage() {
             className="text-sm font-bold underline"
             onClick={async () => {
               await fetch("/api/auth/logout", { method: "POST" });
+              clearStaffCache();
               router.replace("/");
             }}
           >

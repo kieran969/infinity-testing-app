@@ -19,7 +19,7 @@ Forms are a registry. Every form is one definition file rendered by the shared j
 
 1. Create `config/forms/<my-form>.ts` and export a `FormDefinition` (see `config/forms/registry-types.ts`):
    - `template`: `id`, `name`, `kind: "form"`, `sectionIds`, and `form` (PDF title, subtitle, form code, header fields, proceed banner).
-   - `sections`: sections and fields. Field types: `text`, `textarea`, `number`, `date`, `time`, `select`, `choice` (button group), `multi` (tick list with Other), `passfail`, `signature`. Use `required`, `showIf: { field, in: [...] }` (`"*"` = any value), `badValues` (answer turns red and needs a note), `photoEvidence` (optional photo), `photoPrompt` (prompted photo, never blocks), `minOk` / `maxOk`. A section's `layout` (`details`, `checks`, `hazards`, `declaration`) sets how it prints. `config/forms/helpers.ts` has `yes()`, `hazardFields()` and `photosSection()`.
+   - `sections`: sections and fields. Field types: `text`, `textarea`, `number`, `date`, `time`, `select`, `choice` (button group), `multi` (tick list with Other), `staffMulti` (tick several electricians plus typed lines for others), `passfail`, `signature`. Give a name field `staff: { licence, saa, remember }` to make it the electrician dropdown, and mark the linked fields `staffOf: "<name field>"` (see "Electrician list" below). Use `required`, `showIf: { field, in: [...] }` (`"*"` = any value), `badValues` (answer turns red and needs a note), `photoEvidence` (optional photo), `photoPrompt` (prompted photo, never blocks), `minOk` / `maxOk`. A section's `layout` (`details`, `checks`, `hazards`, `declaration`) sets how it prints. `config/forms/helpers.ts` has `yes()`, `hazardFields()` and `photosSection()`.
    - `pdf`: `"take5"` (safety forms) or `"report"` (client report). `usesPlates` / `usesSignage` turn on the data plate step and the sticker check.
    - `filename`, `matches` (recognises its saved PDFs so the job page can list them as done), `prefill(job)`, optional `suggest(job)` (default pick), `assistantContext`, `noteTitle`.
 2. Add it to `FORMS` in `config/forms/index.ts`. The picker shows it straight away, grouped by `group`.
@@ -30,6 +30,28 @@ Rules a form gets for free: missing required items go red on save, a field with 
 The sheet is aimed at solar PV and battery work in Western Australia: AS/NZS 3000 Section 8, AS/NZS 5033, AS/NZS 4777.1 and 4777.2, AS/NZS 5139, and the WA paperwork that follows (licence numbers, Notice of Completion, Electrical Safety Certificate). The how-to text on each check is guidance for a licensed electrician. The current standards and the manufacturer’s instructions take precedence.
 
 This repository is public. Do not commit API keys, `.env.local`, or real customer jobs. The built-in jobs are fictional.
+
+## Electrician list
+
+Every place a form asks for the electrician (the test sheet, both Take 5s, the report, sign-off blocks and worker lists) is a dropdown of Infinity's electricians. Picking one fills the name, electrical licence number and SAA accreditation number, and the PDFs print all three. "Other (type details)" is for a subcontractor: name, licence and SAA are typed by hand. The Take 5 worker lists let you tick several people. The phone remembers the last electrician picked and uses them as the default on the next form.
+
+The real list is **not in this repository** (it is public). It is the `STAFF_ROSTER` Worker secret, served to signed-in phones by `GET /api/staff` (PIN session required, `Cache-Control: private, no-store`) and cached on the phone so the pickers work offline. Without the secret, mock mode uses the fake list in `config/staff.example.json` and a live account shows an empty list (only "Other").
+
+`STAFF_ROSTER` is a JSON array, same shape as the example file:
+
+```json
+[
+  { "id": "sam-example", "name": "Sam Example", "licence": "EW000001", "saa": "S0000001" }
+]
+```
+
+`id` is optional (made from the name). Licence and SAA numbers are uppercased and spaces removed. To update it, keep the JSON in a file outside the repo and pipe it in, so it never lands in shell history or git:
+
+```bash
+npx wrangler secret put STAFF_ROSTER < /path/outside/repo/staff-roster.json
+```
+
+Secret changes take effect straight away; phones pick up the new list next time they open a job while online. For a local preview, put `STAFF_ROSTER=[...]` on one line in `.dev.vars` (gitignored).
 
 ## Run it locally (mock mode)
 
@@ -204,6 +226,7 @@ npx wrangler secret put APP_PIN
 npx wrangler secret put APP_SESSION_SECRET
 npx wrangler secret put OPENAI_API_KEY
 npx wrangler secret put ANTHROPIC_API_KEY
+npx wrangler secret put STAFF_ROSTER < /path/outside/repo/staff-roster.json
 ```
 
 | Secret | Required | What it does |
@@ -214,6 +237,7 @@ npx wrangler secret put ANTHROPIC_API_KEY
 | `APP_SESSION_SECRET` | Yes, once live | Signs the session cookie. Required when a ServiceM8 credential is set. |
 | `OPENAI_API_KEY` | For plate, note and sticker reading | Default model is `gpt-4.1-mini`. Set `OPENAI_VISION_MODEL=gpt-4o` for the larger model. Without this key, live mode is manual entry. |
 | `ANTHROPIC_API_KEY` | Optional | Used when OpenAI is unset, or when `VISION_PROVIDER=anthropic`. |
+| `STAFF_ROSTER` | Yes, once live | Infinity's electricians as JSON (name, licence, SAA). See "Electrician list". Unset: fake example list in mock mode, empty when live. |
 
 Optional plain vars (not secrets), if you want them different from the defaults in code: `SERVICEM8_API_BASE`, `VISION_PROVIDER`, `OPENAI_VISION_MODEL`, `ANTHROPIC_VISION_MODEL`. For a local Wrangler preview of live mode, put the same names in `.dev.vars` (gitignored). Wrangler loads that file automatically.
 
@@ -242,6 +266,6 @@ The PDF is an A4 certificate: black header, yellow rule, the logo, the company n
 ## Offline
 
 - Drafts autosave in IndexedDB on the phone.
-- The service worker (`public/sw.js`) caches the shell, icons and pages you have opened. API calls are not cached. The file in git uses `infinity-shell-v3`, which is the cache name on the live worker. `vite build` rewrites `dist/client/sw.js` to `infinity-shell-<git sha>` (or `INFINITY_SW_VERSION` if that is set) so the next deploy drops the old shell cache without editing the file by hand.
+- The service worker (`public/sw.js`) caches the shell, icons and pages you have opened. API calls are not cached. The file in git uses `infinity-shell-v7`, which is the cache name on the live worker. `vite build` rewrites `dist/client/sw.js` to `infinity-shell-<git sha>` (or `INFINITY_SW_VERSION` if that is set) so the next deploy drops the old shell cache without editing the file by hand.
 - If save fails or the phone is offline, the PDF payload is queued and posted when the browser fires `online`.
 - The confirmation screen names the file and offers **Retry upload** if it did not land.

@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
+import { readProfile } from "@/lib/client/staff";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Header } from "@/components/Header";
 import { ScanBanner } from "@/components/ScanBanner";
@@ -88,12 +89,17 @@ function PlatesInner() {
       const merged = enrichValues(mergeScanFields(values, scanFields(getJobScan(params.id))).values).values as Record<string, FieldValue>;
       for (const key of Object.keys(values)) delete values[key];
       Object.assign(values, merged);
-      const profile = JSON.parse(localStorage.getItem("ies-tech") || "{}") as { name?: string; licence?: string };
-      if (!values.installerName && profile.name) {
-        values.installerName = { value: profile.name, confirmed: false, source: { kind: "device", label: "Saved on this phone", confidence: "high" } };
-      }
-      if (!values.installerLicence && profile.licence) {
-        values.installerLicence = { value: profile.licence, confirmed: false, source: { kind: "device", label: "Saved on this phone", confidence: "high" } };
+      // The electrician last picked on this phone fills the tester block when the job notes do not name one.
+      const profile = readProfile();
+      const device = { kind: "device" as const, label: "Saved on this phone", confidence: "high" as const };
+      if (!values.installerName?.value && profile.name) {
+        for (const [key, value] of [
+          ["installerName", profile.name],
+          ["installerLicence", profile.licence],
+          ["cecNumber", profile.saa],
+        ] as const) {
+          if (value && !values[key]?.value) values[key] = { value, confirmed: false, staffId: profile.id, source: device };
+        }
       }
       if (!values.testedAt) {
         const now = new Date();

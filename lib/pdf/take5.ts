@@ -1,4 +1,5 @@
 import { company } from "@/config/company";
+import { staffLine } from "@/lib/staff";
 import { flattenFields, getForm, sectionsFor, fieldVisible } from "@/lib/sheets/load";
 import type { FieldValue, SectionDef } from "@/lib/sheets/types";
 import {
@@ -12,7 +13,7 @@ function v(values: Record<string, FieldValue>, id: string): string {
   return (values[id]?.value || "").trim();
 }
 
-function header(kit: Kit, title: string, subtitle: string, meta: [string, string][]) {
+function header(kit: Kit, title: string, subtitle: string, meta: [string, string][], tech = "") {
   const top = PAGE_H;
   kit.page.drawRectangle({ x: 0, y: top - 92, width: PAGE_W, height: 92, color: ink });
   kit.page.drawRectangle({ x: 0, y: top - 98, width: PAGE_W, height: 6, color: sun });
@@ -20,7 +21,8 @@ function header(kit: Kit, title: string, subtitle: string, meta: [string, string
   const tx = M + (kit.logo ? 76 : 0);
   kit.page.drawText(pdfSafe(title), { x: tx, y: top - 38, size: 19, font: kit.bold, color: paper });
   kit.page.drawText(pdfSafe(subtitle), { x: tx, y: top - 56, size: 10, font: kit.bold, color: sun });
-  kit.page.drawText(pdfSafe(`Infinity Electrical & Solar Pty Ltd | ${company.contractorLicence}`), { x: tx, y: top - 72, size: 8, font: kit.font, color: paper });
+  kit.page.drawText(pdfSafe(`Infinity Electrical & Solar Pty Ltd | ${company.contractorLicence}`), { x: tx, y: top - 70, size: 8, font: kit.font, color: paper });
+  if (tech) kit.page.drawText(pdfSafe(tech).slice(0, 62), { x: tx, y: top - 83, size: 8, font: kit.bold, color: sun });
   const bx = PAGE_W - M - 170;
   kit.page.drawRectangle({ x: bx, y: top - 84, width: 170, height: 72, color: paper });
   let y = top - 26;
@@ -38,14 +40,15 @@ function details(kit: Kit, section: SectionDef, values: Record<string, FieldValu
   let i = 0;
   while (i < fields.length) {
     const f = fields[i];
-    const wide = f.type === "textarea" || v(values, f.id).length > 34;
+    const wide = f.type === "textarea" || f.type === "staffMulti" || v(values, f.id).length > 34;
     ensure(kit, 22);
     if (wide) {
-      const h = Math.max(18, measure(kit.bold, v(values, f.id) || "-", 8.5, INNER - 110) + 6);
+      const shown = v(values, f.id).replace(/\s*\n\s*/g, "; ");
+      const h = Math.max(18, measure(kit.bold, shown || "-", 8.5, INNER - 110) + 6);
       fitLabel(kit, f.label, M + 4, kit.y - 11, 100);
       const y0 = kit.y;
       kit.y -= 3;
-      text(kit, v(values, f.id) || "-", M + 110, 8.5, { font: kit.bold, width: INNER - 114 });
+      text(kit, shown || "-", M + 110, 8.5, { font: kit.bold, width: INNER - 114 });
       kit.y = y0 - h;
       kit.page.drawLine({ start: { x: M, y: kit.y + 2 }, end: { x: PAGE_W - M, y: kit.y + 2 }, thickness: 0.4, color: line });
       i += 1;
@@ -132,9 +135,9 @@ async function declaration(kit: Kit, section: SectionDef, values: Record<string,
     text(kit, section.summary, M + 4, 8.5, { width: INNER - 8 });
     kit.y -= 6;
   }
-  const people: [string, string, string, string][] = [["signName", "signLicence", "signature", "signedAt"]];
-  for (const n of [2, 3]) if (v(values, `worker${n}Name`)) people.push([`worker${n}Name`, `worker${n}Licence`, `worker${n}Signature`, "signedAt"]);
-  for (const [nameId, licId, sigId, dateId] of people) {
+  const people: [string, string, string, string, string][] = [["signName", "signLicence", "signSaa", "signature", "signedAt"]];
+  for (const n of [2, 3]) if (v(values, `worker${n}Name`)) people.push([`worker${n}Name`, `worker${n}Licence`, `worker${n}Saa`, `worker${n}Signature`, "signedAt"]);
+  for (const [nameId, licId, saaId, sigId, dateId] of people) {
     ensure(kit, 96);
     const y0 = kit.y;
     kit.page.drawRectangle({ x: M, y: y0 - 84, width: 200, height: 84, borderColor: line, borderWidth: 0.8, color: paper });
@@ -143,6 +146,7 @@ async function declaration(kit: Kit, section: SectionDef, values: Record<string,
     const rows: [string, string][] = [
       ["Name", v(values, nameId)],
       ["Licence", v(values, licId)],
+      ["SAA accred.", v(values, saaId)],
       ["Date", v(values, dateId).replace("T", "  ").replace(/^(\d{4})-(\d{2})-(\d{2})/, "$3/$2/$1")],
       ["Signature", sig ? "Signed on device" : "Not signed"],
     ];
@@ -150,7 +154,7 @@ async function declaration(kit: Kit, section: SectionDef, values: Record<string,
     for (const [label, value] of rows) {
       kit.page.drawText(label, { x: M + 220, y, size: 8, font: kit.font, color: muted });
       kit.page.drawText(pdfSafe(value || "-"), { x: M + 280, y, size: 9, font: kit.bold, color: ink });
-      y -= 16;
+      y -= 14;
     }
     kit.y = y0 - 96;
   }
@@ -189,7 +193,10 @@ export async function renderTake5(input: Input): Promise<Uint8Array> {
     const field = form.sections.flatMap((s) => s.fields).find((f) => f.id === id);
     if (field) headerMeta.push([field.label.replace(/ \/ work order number$/, ""), v(values, id)]);
   }
-  header(kit, meta.title, meta.subtitle, headerMeta);
+  const lead = v(values, "techName") || v(values, "signName");
+  const leadLic = v(values, "techName") ? v(values, "techLicence") : v(values, "signLicence");
+  const leadSaa = v(values, "techName") ? v(values, "techSaa") : v(values, "signSaa");
+  header(kit, meta.title, meta.subtitle, headerMeta, lead ? `Electrician: ${staffLine({ name: lead, licence: leadLic, saa: leadSaa })}` : "");
   kit.onPage = (k) => {
     k.page.drawRectangle({ x: 0, y: PAGE_H - 30, width: PAGE_W, height: 30, color: ink });
     k.page.drawRectangle({ x: 0, y: PAGE_H - 33, width: PAGE_W, height: 3, color: sun });

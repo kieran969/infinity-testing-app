@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { SAMPLE_DESCRIPTION, SAMPLE_READINGS } from "@/lib/servicem8/mock-data";
 import { parseJobText } from "@/lib/parse/notes";
 
-const text = `${SAMPLE_DESCRIPTION}\n${SAMPLE_READINGS}`;
+// The sample job no longer names an electrician (the staff roster does); the parser still reads labelled notes.
+const text = `${SAMPLE_DESCRIPTION}\nElectrician: Alex Morgan\nLicence: EW184422\nCEC accreditation: A184422\n${SAMPLE_READINGS}`;
 
 describe("parseJobText", () => {
   const items = parseJobText(text);

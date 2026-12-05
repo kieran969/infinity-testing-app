@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { saveProfile, useStaff } from "@/lib/client/staff";
 import { useParams, useRouter } from "next/navigation";
 import { setAssistantContext } from "@/lib/client/assistant-context";
 import { Header } from "@/components/Header";
@@ -39,6 +40,7 @@ export default function SheetPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const [draft, setDraft] = useState<SheetDraft | null>(null);
+  const staff = useStaff();
   const [step, setStep] = useState(0);
   const [vision, setVision] = useState<"none" | "mock" | "openai" | "anthropic">("mock");
   const [mode, setMode] = useState("mock");
@@ -197,7 +199,11 @@ export default function SheetPage() {
   const manualSignage = vision === "none";
 
   function setValue(id: string, next: FieldValue) {
-    const values = enrichValues({ ...draft!.values, [id]: next }).values as SheetDraft["values"];
+    setValues({ [id]: next });
+  }
+
+  function setValues(patch: Record<string, FieldValue>) {
+    const values = enrichValues({ ...draft!.values, ...patch }).values as SheetDraft["values"];
     setDraft({ ...draft!, values });
   }
 
@@ -225,18 +231,12 @@ export default function SheetPage() {
       return;
     }
     setShowErrors(false);
-    if (sheet.values.installerName?.value) {
-      localStorage.setItem(
-        "ies-tech",
-        JSON.stringify({
-          name: sheet.values.installerName.value,
-          licence: sheet.values.installerLicence?.value || "",
-        }),
-      );
-    }
-    if (sheet.values.techName?.value) {
-      localStorage.setItem("ies-tech", JSON.stringify({ name: sheet.values.techName.value, licence: sheet.values.techLicence?.value || "" }));
-    }
+    const who = (name: string, licence: string, saa: string) => {
+      const n = sheet.values[name];
+      if (n?.value) saveProfile({ id: n.staffId, name: n.value, licence: sheet.values[licence]?.value || "", saa: sheet.values[saa]?.value || "" });
+    };
+    if (sheet.values.installerName?.value) who("installerName", "installerLicence", "cecNumber");
+    else if (sheet.values.techName?.value) who("techName", "techLicence", "techSaa");
     const form = getForm(sheet.templateId);
     const scanned = Object.values(sheet.values)
       .map((value) => value.source)
@@ -360,6 +360,7 @@ export default function SheetPage() {
         <label className="block mt-3 text-sm font-bold">
           Jump to
           <select
+            data-testid="step-select"
             className={`mt-1 w-full tap border-2 bg-white px-2 ${showErrors && sectionErrorCount(current.id, current.kind) ? "border-alert" : "border-ink"}`}
             value={step}
             onChange={(e) => setStep(Number(e.target.value))}
@@ -416,6 +417,7 @@ export default function SheetPage() {
                     siblings={siblings}
                     allValues={draft.values}
                     onChange={(next) => setValue(row.id, next)}
+                    onSet={setValues}
                     error={messages[row.id]}
                   />
                 </div>
@@ -492,7 +494,7 @@ export default function SheetPage() {
             type="button"
             className="mt-4 tap w-full border-2 border-ink font-bold"
             data-testid="demo-fill"
-            onClick={() => setDraft(applyFormDemoFill(draft, draft.values.signature?.value?.startsWith("data:") ? draft.values.signature.value : scribble()))}
+            onClick={() => setDraft(applyFormDemoFill(draft, draft.values.signature?.value?.startsWith("data:") ? draft.values.signature.value : scribble(), staff[0]))}
           >
             Mock only: fill a sample Take 5
           </button>
@@ -502,7 +504,7 @@ export default function SheetPage() {
             type="button"
             className="mt-4 tap w-full border-2 border-ink font-bold"
             data-testid="demo-fill"
-            onClick={() => setDraft(applyDemoFill(draft, draft.values.signature?.value?.startsWith("data:") ? draft.values.signature.value : scribble()))}
+            onClick={() => setDraft(applyDemoFill(draft, draft.values.signature?.value?.startsWith("data:") ? draft.values.signature.value : scribble(), staff[0]))}
           >
             Mock only: mark empty checks Pass
           </button>

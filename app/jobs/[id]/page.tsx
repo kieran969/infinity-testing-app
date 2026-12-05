@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { loadStaff, readProfile } from "@/lib/client/staff";
 import { useParams, useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
 import { ScanBanner } from "@/components/ScanBanner";
@@ -26,6 +27,11 @@ export default function JobPage() {
   const [busy, setBusy] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, boolean>>({});
   const scan = useJobScan(params.id);
+
+  // Download the staff list while online so the technician pickers work offline on site.
+  useEffect(() => {
+    void loadStaff();
+  }, []);
 
   useEffect(() => {
     fetch(`/api/jobs/${params.id}`)
@@ -83,7 +89,7 @@ export default function JobPage() {
     const key = draftKeyFor(job.uuid, id);
     const existing = await kvGet<SheetDraft>(key);
     if (!existing) {
-      const profile = JSON.parse(localStorage.getItem("ies-tech") || "{}") as { name?: string; licence?: string };
+      const profile = readProfile();
       const draft: SheetDraft = {
         jobId: job.uuid,
         templateId: id,

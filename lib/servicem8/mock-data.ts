@@ -8,9 +8,6 @@ Battery: BYD Battery-Box Premium HVS 10.2, 10.24 kWh.
 NMI 8001122334.
 Meter number MTR44821.
 Export limit 5 kW.
-Electrician: Alex Morgan
-Licence: EW184422
-CEC accreditation: A184422
 Backup circuits: fridge, lighting, power circuit 4.`;
 
 export const SAMPLE_READINGS = `Preliminary test readings:

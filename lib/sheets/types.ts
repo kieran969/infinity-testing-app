@@ -21,13 +21,22 @@ export type FieldType =
   | "choice"
   /** Tick any of options; value is the ticked options joined by "; ". note holds anything typed under Other. */
   | "multi"
-  | "time";
+  | "time"
+  /** Tick several of Infinity's electricians, plus typed lines for others. value is one "Name, licence …, SAA …" per line. */
+  | "staffMulti";
 
 /** Show the field only when another field (same repeat prefix) holds one of these values. */
 export type ShowIf = { field: string; in: string[] };
 
+/** A name field picked from the staff roster; picking fills the linked licence and SAA fields. */
+export type StaffLink = { licence?: string; saa?: string; /** Save the pick on the phone as the default electrician. */ remember?: boolean };
+
 export type FieldDef = {
   id: string;
+  /** Show a dropdown of Infinity's electricians plus "Other (type details)". */
+  staff?: StaffLink;
+  /** This licence or SAA field is filled from the staff picker on that field. */
+  staffOf?: string;
   label: string;
   type: FieldType;
   required?: boolean;
@@ -131,6 +140,8 @@ export type FieldValue = {
   note?: string;
   confirmed?: boolean;
   photoDataUrl?: string;
+  /** Roster id picked for a staff field, or "other" for typed details. staffMulti: ids joined by ",". */
+  staffId?: string;
   source?: {
     kind: "note" | "photo" | "job" | "calculated" | "company" | "device" | "document" | "datasheet";
     label: string;
