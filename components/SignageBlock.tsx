@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { fileToDataUrl } from "@/lib/client/photos";
 import type { SignageSectionDef, SignageSectionState, StickerDef } from "@/lib/sheets/types";
 
@@ -32,6 +32,7 @@ export function SignageBlock({
   attachments,
   manual,
   onChange,
+  error,
 }: {
   section: SignageSectionDef;
   state: SignageSectionState;
@@ -40,10 +41,14 @@ export function SignageBlock({
   attachments: { uuid: string; name: string }[];
   manual: boolean;
   onChange: (next: SignageSectionState) => void;
+  error?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [checking, setChecking] = useState(false);
-  const [error, setError] = useState("");
+  const [checkError, setCheckError] = useState("");
+  useEffect(() => {
+    if (error) setOpen(true);
+  }, [error]);
 
   async function addFile(file: File) {
     const dataUrl = await fileToDataUrl(file);
@@ -64,7 +69,7 @@ export function SignageBlock({
 
   async function check() {
     setChecking(true);
-    setError("");
+    setCheckError("");
     try {
       const res = await fetch(`/api/jobs/${jobId}/signage`, {
         method: "POST",
@@ -84,14 +89,20 @@ export function SignageBlock({
         fallbackMessage: data.message,
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Check failed");
+      setCheckError(err instanceof Error ? err.message : "Check failed");
     } finally {
       setChecking(false);
     }
   }
 
   return (
-    <section className="bg-surface border border-line p-3 space-y-3" data-testid={`signage-${section.id}`}>
+    <section
+      id={`field-signage.${section.id}`}
+      tabIndex={-1}
+      aria-invalid={error ? true : undefined}
+      className={`p-3 space-y-3 border-2 ${error ? "border-alert bg-red-50" : "border-line bg-surface"}`}
+      data-testid={`signage-${section.id}`}
+    >
       <div>
         <h3 className="text-xl font-bold">{section.title}</h3>
         <p className="text-sm text-muted mt-1">{section.where}</p>
@@ -140,7 +151,12 @@ export function SignageBlock({
           {checking ? "Checking labels…" : "Check these photos"}
         </button>
       )}
-      {error && <p className="text-danger font-bold">{error}</p>}
+      {checkError && <p className="text-alert font-bold">{checkError}</p>}
+      {error && (
+        <p id={`field-signage.${section.id}-error`} className="font-bold text-alert" role="alert">
+          {error}
+        </p>
+      )}
       {state.fallbackMessage && <p className="text-sm">{state.fallbackMessage}</p>}
       {state.ai && (
         <div className="space-y-2">

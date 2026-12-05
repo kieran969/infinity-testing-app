@@ -22,6 +22,7 @@ export const theme = {
     line: "#e3e0d6",
     white: "#ffffff",
     danger: "#a12c2c",
+    alert: "#D32F2F",
     ok: "#1f6b3a",
   },
 } as const;

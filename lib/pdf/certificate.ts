@@ -240,19 +240,23 @@ export async function renderCertificate(input: {
     const state = input.signage[section.id];
     ctx = ensure(ctx, 16);
     ctx.page.drawText(pdfSafe(section.title), { x: MARGIN, y: ctx.y - 11, size: 10, font: bold, color: ink });
+    const photos = state?.photos || [];
     const overall = state?.ai?.overall;
-    const badgeText = state?.fallbackManual
-      ? state.manualNa
-        ? "N/A"
-        : state.manualTick
-          ? "MANUAL PASS"
-          : "MANUAL NOTE"
-      : overall === "correct"
-        ? "CORRECT"
-        : overall === "needs_attention"
-          ? "NEEDS ATTENTION"
-          : "NOT CHECKED";
-    ctx.page.drawText(badgeText, { x: 360, y: ctx.y - 11, size: 9, font: bold, color: overall === "needs_attention" ? danger : ok });
+    const noPhoto = photos.length === 0;
+    const badgeText = noPhoto
+      ? "NO PHOTO PROVIDED"
+      : state?.fallbackManual
+        ? state.manualNa
+          ? "N/A"
+          : state.manualTick
+            ? "MANUAL PASS"
+            : "MANUAL NOTE"
+        : overall === "correct"
+          ? "CORRECT"
+          : overall === "needs_attention"
+            ? "NEEDS ATTENTION"
+            : "NOT CHECKED";
+    ctx.page.drawText(badgeText, { x: 330, y: ctx.y - 11, size: 9, font: bold, color: noPhoto ? muted : overall === "needs_attention" ? danger : ok });
     ctx.y -= 14;
     if (state?.ai?.summary) ctx = text(ctx, state.ai.summary, MARGIN, 8, font, ink);
     for (const item of state?.ai?.items || []) {
@@ -264,7 +268,8 @@ export async function renderCertificate(input: {
     }
     if (state?.overrideNote) ctx = text(ctx, `Tech override: ${state.overrideNote}`, MARGIN, 8, bold, ink);
     if (state?.manualNote) ctx = text(ctx, `Note: ${state.manualNote}`, MARGIN, 8, font, ink);
-    for (const photo of (state?.photos || []).slice(0, 2)) {
+    if (noPhoto) ctx = text(ctx, "No photo provided.", MARGIN, 8, font, muted);
+    for (const photo of photos.slice(0, 2)) {
       const img = await embedData(doc, photo.dataUrl);
       if (!img) continue;
       ctx = ensure(ctx, 100);

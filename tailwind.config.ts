@@ -17,6 +17,7 @@ const config: Config = {
         line: theme.colors.line,
         muted: theme.colors.muted,
         danger: theme.colors.danger,
+        alert: theme.colors.alert,
         ok: theme.colors.ok,
       },
       fontFamily: {

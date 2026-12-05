@@ -19,22 +19,28 @@ export function rangeWarning(field: FieldDef, raw: string, expectedRaw?: string)
   if (raw.trim() === "") return null;
   const n = Number(raw);
   if (!Number.isFinite(n)) return null;
+  const unit = field.unit ? ` ${field.unit}` : "";
   if (field.minOk != null && n < field.minOk) {
-    return `Below ${field.minOk}${field.unit ? " " + field.unit : ""}`;
+    return `Out of range: ${raw}${unit}, min ${field.minOk}${unit}`;
   }
   if (field.maxOk != null && n > field.maxOk) {
-    return `Above ${field.maxOk}${field.unit ? " " + field.unit : ""}`;
+    return `Out of range: ${raw}${unit}, max ${field.maxOk}${unit}`;
   }
   if (field.tolerancePercent != null && field.expectedField && expectedRaw) {
     const exp = Number(expectedRaw);
     if (Number.isFinite(exp) && exp !== 0) {
       const diff = (Math.abs(n - exp) / Math.abs(exp)) * 100;
       if (diff > field.tolerancePercent) {
-        return `${diff.toFixed(1)}% from expected ${exp}${field.unit ? " " + field.unit : ""} (limit ${field.tolerancePercent}%)`;
+        return `Out of range: ${raw}${unit}, ${diff.toFixed(1)}% from expected ${exp}${unit} (limit ${field.tolerancePercent}%)`;
       }
     }
   }
   return null;
+}
+
+function fieldRequiredMessage(field: FieldDef): string {
+  if (field.type === "signature") return "Signature required";
+  return "Required";
 }
 
 function isFilled(field: FieldDef, value: FieldValue | undefined): boolean {
@@ -59,12 +65,13 @@ export function issuesForDraft(draft: Pick<SheetDraft, "templateId" | "values" |
     const value = draft.values[flat.id];
     const label = flat.repeatIndex ? `${flat.section.repeat?.label || "Item"} ${flat.repeatIndex} — ${flat.field.label}` : flat.field.label;
     if (flat.field.required && !isFilled(flat.field, value)) {
+      const na = (value?.value || "").trim() === "na";
       issues.push({
         id: flat.id,
         sectionId: flat.section.id,
         sectionTitle: flat.section.title,
         label,
-        message: flat.field.allowNa ? "Enter a value, Pass/Fail, or N/A with a reason." : "Required.",
+        message: na ? "N/A needs a reason" : fieldRequiredMessage(flat.field),
         kind: "missing",
       });
     }
@@ -74,7 +81,7 @@ export function issuesForDraft(draft: Pick<SheetDraft, "templateId" | "values" |
         sectionId: flat.section.id,
         sectionTitle: flat.section.title,
         label,
-        message: "Prefilled — confirm or correct it.",
+        message: "Confirm this value",
         kind: "confirm",
       });
     }
@@ -97,7 +104,7 @@ export function issuesForDraft(draft: Pick<SheetDraft, "templateId" | "values" |
         sectionId: flat.section.id,
         sectionTitle: flat.section.title,
         label,
-        message: "A note is required for this check.",
+        message: "Note required",
         kind: "missing",
       });
     }
@@ -122,31 +129,18 @@ export function issuesForDraft(draft: Pick<SheetDraft, "templateId" | "values" |
 
   for (const section of signageFor(draft.templateId)) {
     const state: SignageSectionState | undefined = draft.signage[section.id];
+    const photos = (state?.photos || []).filter((photo) => photo.dataUrl || photo.attachmentId);
+    if (photos.length === 0) continue;
     const base = {
       id: `signage.${section.id}`,
       sectionId: "signage",
       sectionTitle: "Mandatory signage & labels",
       label: section.title,
     };
-    if (vision === "none" || state?.fallbackManual) {
-      if (state?.manualNa) {
-        if (!state.manualNote?.trim()) {
-          issues.push({ ...base, message: "N/A needs a reason.", kind: "missing" });
-        }
-      } else if (!state?.manualTick && !state?.manualNote?.trim()) {
-        issues.push({
-          ...base,
-          message: "Tick the section once the labels are in place, or record a note / N/A reason.",
-          kind: "missing",
-        });
-      }
-    } else if (!state?.ai) {
-      if (state?.manualNa && state.manualNote?.trim()) continue;
-      issues.push({ ...base, message: "Check the photos, or mark N/A with a reason.", kind: "missing" });
-    } else if (state.ai.overall === "needs_attention" && !state.overrideNote?.trim()) {
+    if (state?.ai?.overall === "needs_attention" && !state.overrideNote?.trim()) {
       issues.push({
         ...base,
-        message: "Needs attention — add an override note or fix the labels and check again.",
+        message: "Needs attention — add an override note",
         kind: "missing",
       });
     }
@@ -192,4 +186,31 @@ export function issuesForDraft(draft: Pick<SheetDraft, "templateId" | "values" |
 
 export function blockingIssues(issues: Issue[]): Issue[] {
   return issues.filter((i) => i.kind === "missing" || i.kind === "confirm");
+}
+
+export function issuesById(issues: Issue[]): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const issue of issues) {
+    if (issue.kind === "warning" && map[issue.id]) continue;
+    if (!map[issue.id] || issue.kind !== "warning") map[issue.id] = issue.message;
+  }
+  return map;
+}
+
+/** Required answers recorded, not including optional photos. */
+export function requiredProgress(
+  draft: Pick<SheetDraft, "templateId" | "values" | "signage">,
+): { done: number; total: number } {
+  let done = 0;
+  let total = 0;
+  for (const flat of flattenFields(draft.templateId, draft.values)) {
+    if (!flat.field.required) continue;
+    total += 1;
+    const value = draft.values[flat.id];
+    if (!isFilled(flat.field, value)) continue;
+    if (value?.source && value.confirmed !== true) continue;
+    if (flat.field.noteRequired && (value?.value === "pass" || value?.value === "fail") && !value.note?.trim()) continue;
+    done += 1;
+  }
+  return { done, total };
 }

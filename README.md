@@ -27,7 +27,7 @@ Open that URL on your phone or in a narrow browser window. With no ServiceM8 key
 
 1. Search for job **10482**, Banksia Court.
 2. Choose **Solar + Battery**.
-3. On each data plate, use the matching photo already on the job (or the camera).
+3. Data-plate and sticker photos are optional. Use a job photo or the camera when you have one. You can still type the details.
 4. Confirm the prefilled values. Each one shows where it came from and a confidence flag. Empty means nothing supported it.
 5. Record the tests. Pass / Fail / N/A, or a number. Out-of-range readings (insulation under 1 MΩ, Voc more than 5% from expected) are flagged.
 6. On signage, the sample photos are checked against the sticker list.

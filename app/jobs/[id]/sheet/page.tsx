@@ -8,7 +8,7 @@ import { SignageBlock } from "@/components/SignageBlock";
 import { draftKey, enqueueUpload, kvGet, kvSet } from "@/lib/client/db";
 import { applyDemoFill } from "@/lib/demo-fill";
 import { sectionsFor, signageFor, stringCountFrom } from "@/lib/sheets/load";
-import { blockingIssues, issuesForDraft } from "@/lib/sheets/validate";
+import { blockingIssues, issuesById, issuesForDraft, requiredProgress } from "@/lib/sheets/validate";
 import type { FieldValue, SheetDraft } from "@/lib/sheets/types";
 
 function scribble(): string {
@@ -39,6 +39,8 @@ export default function SheetPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [attachments, setAttachments] = useState<{ uuid: string; name: string }[]>([]);
+  const [showErrors, setShowErrors] = useState(false);
+  const pendingFocus = useRef<string | null>(null);
   const draftRef = useRef<SheetDraft | null>(null);
   draftRef.current = draft;
 
@@ -117,6 +119,20 @@ export default function SheetPage() {
     return list;
   }, [sections]);
 
+  useEffect(() => {
+    const id = pendingFocus.current;
+    if (!id) return;
+    const frame = requestAnimationFrame(() => {
+      const target = document.getElementById(`field-${id}`);
+      if (!target) return;
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+      const focusable = target.querySelector<HTMLElement>("input, select, textarea, button");
+      (focusable || target).focus();
+      pendingFocus.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [step, showErrors, draft]);
+
   if (!draft) {
     return (
       <>
@@ -152,12 +168,15 @@ export default function SheetPage() {
     if (!sheet) return;
     const still = blockingIssues(issuesForDraft(sheet, vision));
     if (still.length) {
-      setError(`${still.length} item${still.length === 1 ? "" : "s"} still to finish.`);
+      setShowErrors(true);
+      setError("");
       const first = still[0];
+      pendingFocus.current = first.id;
       const index = steps.findIndex((s) => s.id === first.sectionId || (first.sectionId === "signage" && s.kind === "signage"));
       if (index >= 0) setStep(index);
       return;
     }
+    setShowErrors(false);
     if (sheet.values.installerName?.value) {
       localStorage.setItem(
         "ies-tech",
@@ -212,33 +231,71 @@ export default function SheetPage() {
     }
   }
 
-  const stepIssues = issues.filter((issue) => issue.sectionId === current.id || (current.kind === "signage" && issue.sectionId === "signage"));
+  const messages = showErrors ? issuesById(issues) : {};
+  const progress = requiredProgress(draft);
+  const visibleIssues = showErrors ? blocked : [];
+
+  function jumpToIssue(id: string, sectionId: string) {
+    const index = steps.findIndex((item) => item.id === sectionId || (sectionId === "signage" && item.kind === "signage"));
+    pendingFocus.current = id;
+    if (index >= 0 && index !== step) {
+      setStep(index);
+      return;
+    }
+    const el = document.getElementById(`field-${id}`);
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    el?.querySelector<HTMLElement>("input, select, textarea, button")?.focus();
+    pendingFocus.current = null;
+  }
+
+  function sectionErrorCount(sectionId: string, kind: "section" | "signage") {
+    return visibleIssues.filter((issue) => issue.sectionId === sectionId || (kind === "signage" && issue.sectionId === "signage" && sectionId === "signage")).length;
+  }
 
   return (
     <>
       <Header back={`/jobs/${params.id}`} title={`STEP ${step + 1} OF ${steps.length}`} />
-      <main className="px-4 py-4 max-w-lg mx-auto pb-36">
+      <main className={`px-4 py-4 max-w-lg mx-auto ${visibleIssues.length ? "pb-72" : "pb-36"}`}>
         <p className="text-xs font-bold text-muted">Draft saved on this phone</p>
+        <p className="mt-1 text-sm font-bold" data-testid="required-progress">
+          {progress.done}/{progress.total} required done
+        </p>
         <div className="mt-2 h-2 bg-line">
-          <div className="h-2 bg-sun" style={{ width: `${((step + 1) / steps.length) * 100}%` }} />
+          <div className="h-2 bg-sun" style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 0}%` }} />
         </div>
         <label className="block mt-3 text-sm font-bold">
           Jump to
-          <select className="mt-1 w-full tap border-2 border-ink bg-white px-2" value={step} onChange={(e) => setStep(Number(e.target.value))}>
-            {steps.map((item, index) => (
-              <option key={item.id} value={index}>
-                {index + 1}. {item.title}
-              </option>
-            ))}
+          <select
+            className={`mt-1 w-full tap border-2 bg-white px-2 ${showErrors && sectionErrorCount(current.id, current.kind) ? "border-alert" : "border-ink"}`}
+            value={step}
+            onChange={(e) => setStep(Number(e.target.value))}
+            aria-invalid={showErrors && sectionErrorCount(current.id, current.kind) ? true : undefined}
+          >
+            {steps.map((item, index) => {
+              const countForStep = visibleIssues.filter(
+                (issue) => issue.sectionId === item.id || (item.kind === "signage" && issue.sectionId === "signage"),
+              ).length;
+              return (
+                <option key={item.id} value={index}>
+                  {index + 1}. {item.title}
+                  {countForStep ? ` — ${countForStep} to fix` : ""}
+                </option>
+              );
+            })}
           </select>
         </label>
-        <h1 className="text-2xl font-bold mt-4 leading-tight">{current.title}</h1>
+        <h1 className="text-2xl font-bold mt-4 leading-tight flex items-center gap-2">
+          <span>{current.title}</span>
+          {showErrors && sectionErrorCount(current.id, current.kind) > 0 && (
+            <span className="inline-flex min-w-7 justify-center rounded-full bg-alert px-2 text-sm text-white" data-testid="section-error-count">
+              {sectionErrorCount(current.id, current.kind)}
+            </span>
+          )}
+        </h1>
         {section?.mandatory && <p className="mt-1 text-xs font-bold bg-ink text-sun inline-block px-2 py-1">MANDATORY · {section.standard}</p>}
         {section?.summary && <p className="mt-2 text-sm">{section.summary}</p>}
-        {blocked.length > 0 && (
-          <p className="mt-3 text-sm font-bold">
-            {blocked.length} still to confirm or record before this can be saved to ServiceM8.
-          </p>
+        {!showErrors && blocked.length > 0 && (
+          <p className="mt-3 text-sm font-bold">{progress.total - progress.done} required still to record or confirm.</p>
         )}
 
         {current.kind === "section" && section && (
@@ -263,6 +320,7 @@ export default function SheetPage() {
                     value={draft.values[row.id] || { value: "" }}
                     siblings={siblings}
                     onChange={(next) => setValue(row.id, next)}
+                    error={messages[row.id]}
                   />
                 </div>
               );
@@ -276,7 +334,7 @@ export default function SheetPage() {
         {current.kind === "signage" && (
           <div className="mt-4 space-y-4" data-testid="signage-step">
             <p className="text-sm">
-              Three photos cover the stickers. Open the list if you need the wording. The check tells you what is missing or wrong. With no vision key, tick each area yourself.
+              Sticker photos are optional. If you add them, the check tells you what looks missing or wrong. With no photo, this step does not block saving.
             </p>
             {signageFor(draft.templateId).map((sectionDef) => (
               <SignageBlock
@@ -288,21 +346,37 @@ export default function SheetPage() {
                 attachments={attachments}
                 manual={manualSignage}
                 onChange={(next) => setDraft({ ...draft, signage: { ...draft.signage, [sectionDef.id]: next } })}
+                error={messages[`signage.${sectionDef.id}`]}
               />
             ))}
           </div>
         )}
 
-        {stepIssues.length > 0 && (
-          <ul className="mt-4 space-y-1">
-            {stepIssues.map((issue) => (
-              <li key={`${issue.id}-${issue.kind}`} className={`text-sm font-bold ${issue.kind === "warning" ? "text-danger" : "text-ink"}`}>
-                {issue.label}: {issue.message}
-              </li>
-            ))}
-          </ul>
+        {error && <p className="mt-4 font-bold text-alert">{error}</p>}
+        {visibleIssues.length > 0 && (
+          <div
+            role="alert"
+            data-testid="error-banner"
+            className="fixed inset-x-0 bottom-[4.5rem] z-30 max-h-48 overflow-y-auto border-t-4 border-alert bg-white px-4 py-3 shadow-card"
+          >
+            <p className="font-bold text-alert">
+              {visibleIssues.length} item{visibleIssues.length === 1 ? "" : "s"} still needed
+            </p>
+            <ul className="mt-2 space-y-1">
+              {visibleIssues.map((issue) => (
+                <li key={`${issue.id}-${issue.kind}`}>
+                  <button
+                    type="button"
+                    className="text-left text-sm font-bold text-alert underline"
+                    onClick={() => jumpToIssue(issue.id, issue.sectionId)}
+                  >
+                    {issue.label}: {issue.message}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
-        {error && <p className="mt-4 font-bold text-danger">{error}</p>}
         {mode === "mock" && current.id === "completion" && (
           <button
             type="button"
