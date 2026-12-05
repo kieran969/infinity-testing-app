@@ -6,6 +6,9 @@ export type JobRecord = {
   description: string;
   companyName: string;
   companyUuid?: string;
+  purchaseOrder?: string;
+  active?: boolean;
+  date?: string;
 };
 
 export type NoteRecord = {
