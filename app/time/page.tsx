@@ -123,6 +123,8 @@ export default function TimePage() {
           <Link className="tap grid place-items-center bg-sun font-bold" href="/time/leave" data-testid="leave-link">Request leave / call in sick</Link>
           {role === "admin" && <Link className="tap grid place-items-center bg-ink text-white font-bold" href="/admin">Office view (timesheets & leave)</Link>}
           <Link className="tap grid place-items-center border-2 border-ink bg-white font-bold" href="/jobs">Jobs & forms</Link>
+          <Link className="tap grid place-items-center bg-ink text-sun font-bold text-lg min-h-14" href="/stock/used" data-testid="used-stock-button">➖ Used stock (mark it off)</Link>
+          <Link className="tap grid place-items-center border-2 border-ink bg-white font-bold" href="/stock">My van: count, restock, stockout</Link>
           <Link className="tap grid place-items-center border-2 border-ink bg-white font-bold" href="/handbook">Handbook: how we do things</Link>
         </div>
 

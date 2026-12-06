@@ -95,6 +95,10 @@ export default function AdminPage() {
           <span>Warranty claims</span>
           <span className="font-bold underline">Warranty ›</span>
         </Link>
+        <Link href="/admin/stock" className="mt-2 flex items-center justify-between bg-white border-2 border-ink p-3" data-testid="stock-admin-link">
+          <span>Van stock, orders, tools & van checks</span>
+          <span className="font-bold underline">Stock ›</span>
+        </Link>
 
         {tab === "week" && (
           <>

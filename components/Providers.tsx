@@ -6,6 +6,7 @@ import { GlobalAssistant } from "@/components/GlobalAssistant";
 import { InstallHint } from "./InstallHint";
 import { PushPrompt } from "./PushPrompt";
 import { flushTimeQueue } from "@/lib/client/time";
+import { flushStockQueue } from "@/lib/client/stock";
 
 async function flushQueue() {
   if (typeof navigator !== "undefined" && !navigator.onLine) return;
@@ -39,9 +40,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
     }
     flushQueue();
     flushTimeQueue().catch(() => undefined);
+    flushStockQueue().catch(() => undefined);
     const onOnline = () => {
       flushQueue();
       flushTimeQueue().catch(() => undefined);
+      flushStockQueue().catch(() => undefined);
     };
     window.addEventListener("online", onOnline);
     return () => window.removeEventListener("online", onOnline);
