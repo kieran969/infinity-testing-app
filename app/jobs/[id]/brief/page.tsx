@@ -72,7 +72,7 @@ export default function BriefPage() {
         </div>
         <p className="text-sm font-bold text-sun-deep">{j.status}</p>
         <h1 className="text-2xl font-bold leading-tight">{j.companyName}</h1>
-        <a className="text-lg underline block" href={`https://maps.google.com/?q=${encodeURIComponent(j.address)}`} target="_blank" rel="noreferrer">{j.address}</a>
+        <a className="text-lg underline block" href={`https://maps.google.com/?q=${encodeURIComponent(j.address)}`} target="_blank" rel="noopener noreferrer">{j.address}</a>
         {brief.contact && (
           <p className="mt-2 text-sm">
             Site contact: <b>{brief.contact.name}</b>{" "}
@@ -125,13 +125,13 @@ export default function BriefPage() {
                 <img src={att(brief.design.attachment)} alt={brief.design.attachment.name} className="w-full" />
               </button>
             ) : brief.design.attachment ? (
-              <a href={att(brief.design.attachment)} target="_blank" rel="noreferrer" className="tap grid place-items-center bg-ink text-sun font-bold">📄 Open {brief.design.attachment.name}</a>
+              <a href={att(brief.design.attachment)} target="_blank" rel="noopener noreferrer" className="tap grid place-items-center bg-ink text-sun font-bold">📄 Open {brief.design.attachment.name}</a>
             ) : (
               <p className="text-sm text-muted">No Pylon design attached to this job in ServiceM8.</p>
             )}
             {pylon && (
               <p className="mt-2 text-sm">
-                Pylon: <b>{pylon.title}</b> {pylon.proposalPdfUrl && <a className="underline" href={pylon.proposalPdfUrl} target="_blank" rel="noreferrer">proposal PDF</a>} {pylon.sitePlanPdfUrl && <a className="underline" href={pylon.sitePlanPdfUrl} target="_blank" rel="noreferrer">site plan</a>} {pylon.sldPdfUrl && <a className="underline" href={pylon.sldPdfUrl} target="_blank" rel="noreferrer">SLD</a>}
+                Pylon: <b>{pylon.title}</b> {pylon.proposalPdfUrl && <a className="underline" href={pylon.proposalPdfUrl} target="_blank" rel="noopener noreferrer">proposal PDF</a>} {pylon.sitePlanPdfUrl && <a className="underline" href={pylon.sitePlanPdfUrl} target="_blank" rel="noopener noreferrer">site plan</a>} {pylon.sldPdfUrl && <a className="underline" href={pylon.sldPdfUrl} target="_blank" rel="noopener noreferrer">SLD</a>}
               </p>
             )}
             <Link href={`/jobs/${j.uuid}/layout`} className="mt-2 tap grid place-items-center border-2 border-ink font-bold bg-white">▦ Moving panels? Get customer approval</Link>
@@ -145,7 +145,7 @@ export default function BriefPage() {
             <ul className="space-y-1">
               {docs.map((a) => (
                 <li key={a.uuid}>
-                  <a href={att(a)} target="_blank" rel="noreferrer" className="block border border-ink bg-white p-2 text-sm font-bold">📄 {a.name}</a>
+                  <a href={att(a)} target="_blank" rel="noopener noreferrer" className="block border border-ink bg-white p-2 text-sm font-bold">📄 {a.name}</a>
                 </li>
               ))}
             </ul>

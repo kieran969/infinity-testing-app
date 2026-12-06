@@ -9,6 +9,7 @@ import { flushTimeQueue } from "@/lib/client/time";
 import { flushStockQueue } from "@/lib/client/stock";
 import { flushSiteQueue } from "@/lib/client/site";
 import { OfflineBar } from "@/components/site/OfflineBar";
+import { DocViewer } from "@/components/DocViewer";
 import { usePathname } from "next/navigation";
 
 async function flushQueue() {
@@ -67,6 +68,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       <PushPrompt />
       {children}
       <GlobalAssistant />
+      <DocViewer />
     </>
   );
 }
