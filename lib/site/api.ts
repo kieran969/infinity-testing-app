@@ -1,5 +1,5 @@
 import { slimContentFile } from "./guides";
-import { accountById } from "@/lib/accounts";
+import { accountById, accounts, OFFICE } from "@/lib/accounts";
 import type { Session } from "@/lib/auth";
 import { hb } from "@/lib/handbook/store";
 import { renderVariation, variationNote, type Pic } from "@/lib/pdf/variation";
@@ -129,9 +129,23 @@ export async function staffGet(s: Session, op: string, q: URLSearchParams): Prom
       const set = await site("getSettings");
       return { brief, exportPolicy: set.exportLimitText, officePhone: set.officePhone };
     }
-    case "my-jobs":
+    case "my-jobs": {
       // ONLY active scheduled ServiceM8 activities for this person, today + 7 days. Never other jobs as a fallback.
-      return { ...(await myJobs(s.staffId)), staffId: s.staffId };
+      // Office logins (admin role) may look at one staff member's scheduled jobs with ?for=<staffId>.
+      const shared = s.staffId === OFFICE.id;
+      const office = s.role === "admin";
+      const forId = office ? String(q.get("for") || "") : "";
+      const target = forId && forId !== s.staffId ? accountById(forId) : undefined;
+      if (forId && forId !== s.staffId && !target) throw Object.assign(new Error("Unknown staff member."), { status: 404 });
+      const r = await myJobs(target ? target.id : s.staffId);
+      return {
+        ...r,
+        staffId: s.staffId,
+        shared,
+        ...(target ? { viewingFor: { id: target.id, name: target.name } } : {}),
+        ...(office ? { staff: accounts().filter((a) => a.sm8Uuid).map((a) => ({ id: a.id, name: a.name, self: a.id === s.staffId })) } : {}),
+      };
+    }
     case "var-items":
       return { items: await site("listVarItems") };
     case "job": {

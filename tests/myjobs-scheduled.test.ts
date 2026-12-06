@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { myJobs, myJobUuids, pickActivities } from "@/lib/site/myjobs";
-import { freshMyJobs, MY_JOBS_RULE, NOT_LINKED } from "@/lib/site/myjobs-rule";
+import { freshMyJobs, MY_JOBS_RULE, NOT_LINKED, SHARED_OFFICE } from "@/lib/site/myjobs-rule";
 import { checkLinks } from "@/lib/site/staff-links";
 import { staffGet } from "@/lib/site/api";
 import type { Session } from "@/lib/auth";
@@ -132,6 +132,36 @@ describe("My jobs = only what ServiceM8 has scheduled to me, today + upcoming", 
     expect(r.jobs.find((j) => j.jobNumber === "10475")!.done).toBe(true);
     expect((await myJobs("alex-sample")).jobs.map((j) => j.jobNumber)).toEqual(["10520"]);
     expect((await myJobUuids("jo-tester")).length).toBe(0);
+  });
+});
+
+describe("shared office login vs personal login", () => {
+  const office = { staffId: "office", name: "Office (shared PIN)", role: "admin" } as unknown as Session;
+  it("shared office login: flagged shared + not linked, gets the staff picker, and can view one staff member's scheduled jobs", async () => {
+    live();
+    const r = (await staffGet(office, "my-jobs", new URLSearchParams())) as { linked: boolean; shared: boolean; jobs: unknown[]; staff: { id: string; self: boolean }[] };
+    expect(r).toMatchObject({ linked: false, shared: true, jobs: [] });
+    expect(r.staff.map((x) => x.id)).toEqual(["sam-example", "alex-sample", "jo-tester", "kim-admin"]);
+    const v = (await staffGet(office, "my-jobs", new URLSearchParams("for=sam-example"))) as { linked: boolean; viewingFor: { id: string }; jobs: { uuid: string }[] };
+    expect(v.viewingFor.id).toBe("sam-example");
+    expect(v.jobs.map((j) => j.uuid)).toEqual(["j-multi", "j-today", "j-done", "j-ended", "j-tomorrow"]);
+    await expect(staffGet(office, "my-jobs", new URLSearchParams("for=nobody"))).rejects.toThrow(/Unknown staff/);
+  });
+  it("a personal admin login is linked (its own jobs), not 'shared'; a tech can't use ?for= to see someone else's", async () => {
+    live();
+    const kim = (await staffGet({ staffId: "kim-admin", name: "Kim Admin", role: "admin" } as unknown as Session, "my-jobs", new URLSearchParams())) as { linked: boolean; shared: boolean; staff: { id: string; self: boolean }[] };
+    expect(kim).toMatchObject({ linked: true, shared: false });
+    expect(kim.staff.find((x) => x.self)!.id).toBe("kim-admin");
+    const tech = (await staffGet({ staffId: "alex-sample", name: "Alex Sample", role: "staff" } as unknown as Session, "my-jobs", new URLSearchParams("for=sam-example"))) as { viewingFor?: unknown; staff?: unknown; jobs: { uuid: string }[] };
+    expect(tech.viewingFor).toBeUndefined();
+    expect(tech.staff).toBeUndefined();
+    expect(tech.jobs).toEqual([]); // alex has nothing in the fixture: sam's jobs are NOT returned
+  });
+  it("the page shows the shared-login message with a sign-out/switch button", () => {
+    const page = readFileSync("app/jobs/page.tsx", "utf8");
+    expect(page).toContain("SHARED_OFFICE");
+    expect(page).toContain("switch-to-my-pin");
+    expect(SHARED_OFFICE).toBe("You're signed in with the shared office login. Sign in with your own PIN to see your jobs.");
   });
 });
 

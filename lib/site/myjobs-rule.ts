@@ -1,6 +1,7 @@
 /** Shared by server and client: bump when the "My jobs" rule changes so cached / offline copies from an older rule are dropped. */
 export const MY_JOBS_RULE = "scheduled-v2";
 export const NOT_LINKED = "You're not linked to a ServiceM8 staff member, ask the office.";
+export const SHARED_OFFICE = "You're signed in with the shared office login. Sign in with your own PIN to see your jobs.";
 
 export type MyJobsPayload = {
   rule?: string;
@@ -8,6 +9,9 @@ export type MyJobsPayload = {
   from?: string;
   to?: string;
   error?: string;
+  shared?: boolean;
+  viewingFor?: { id: string; name: string };
+  staff?: { id: string; name: string; self?: boolean }[];
   jobs?: { uuid: string; jobNumber: string; address: string; companyName?: string; status?: string; start?: string; end?: string; day?: string; today?: boolean; done?: boolean }[];
 };
 

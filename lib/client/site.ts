@@ -170,13 +170,14 @@ export function usePending(): { total: number; parts: Record<string, number> } {
 export type OfflineStatus = { at: string; rule?: string; linked?: boolean; jobs: { uuid: string; jobNumber: string; address: string; start?: string; day?: string; done?: boolean }[]; files: number; pages: number };
 
 /** "My jobs" from the server (or the offline copy), validated: old-rule copies ignored, past days dropped. */
-export async function loadMyJobs(): Promise<{ linked: boolean; jobs: NonNullable<MyJobsPayload["jobs"]>; error?: string; from?: string; to?: string; offline?: boolean }> {
+export type MyJobsView = { linked: boolean; jobs: NonNullable<MyJobsPayload["jobs"]>; error?: string; from?: string; to?: string; offline?: boolean; shared?: boolean; viewingFor?: MyJobsPayload["viewingFor"]; staff?: MyJobsPayload["staff"] };
+export async function loadMyJobs(forStaff = ""): Promise<MyJobsView> {
   try {
-    const r = await fetch("/api/site?op=my-jobs");
+    const r = await fetch(`/api/site?op=my-jobs${forStaff ? `&for=${encodeURIComponent(forStaff)}` : ""}`);
     if (r.status === 401) return { linked: true, jobs: [], error: "Signed out. Sign in again." };
     const d = freshMyJobs((await r.json().catch(() => null)) as MyJobsPayload | null);
     if (!r.ok || !d) return { linked: true, jobs: [], error: "Couldn't load your scheduled jobs. Check your signal and try again." };
-    return { linked: d.linked !== false, jobs: d.jobs, error: d.error, from: d.from, to: d.to, offline: r.headers.get("x-offline-copy") === "1" };
+    return { linked: d.linked !== false, jobs: d.jobs, error: d.error, from: d.from, to: d.to, offline: r.headers.get("x-offline-copy") === "1", shared: !!d.shared, viewingFor: d.viewingFor, staff: d.staff };
   } catch {
     return { linked: true, jobs: [], error: "Couldn't reach the server. Check your signal and try again." };
   }
