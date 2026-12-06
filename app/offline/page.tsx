@@ -9,7 +9,7 @@ import { downloadForOffline, flushSiteQueue, offlineStatus, siteQueue, useOnline
 export default function OfflinePage() {
   const online = useOnline();
   const pending = usePending();
-  const [status, setStatus] = useState<OfflineStatus | undefined>();
+  const [status, setStatus] = useState<(OfflineStatus & { stale?: boolean }) | undefined>();
   const [busy, setBusy] = useState("");
   const [queue, setQueue] = useState<QueuedSite[]>([]);
   useEffect(() => {
@@ -28,10 +28,12 @@ export default function OfflinePage() {
           <h2 className="font-bold text-lg">Saved on this phone</h2>
           {status?.at ? (
             <div className="text-sm mt-1" data-testid="offline-saved">
-              <p>Saved {new Date(status.at).toLocaleString("en-AU", { timeZone: "Australia/Perth" })}: {status.jobs.length} job brief(s) with {status.files} photo/document(s), handbook, fault codes, commissioning and stop-work guides, brand support, your van stock.</p>
+              {status.stale && <p className="mb-2 p-2 border-2 border-danger font-bold" data-testid="offline-stale">Your saved job list is from an older version of the app. Tap Save again to get only the jobs scheduled to you.</p>}
+              {status.linked === false && <p className="mb-2 p-2 border-2 border-ink font-bold" data-testid="offline-not-linked">You&apos;re not linked to a ServiceM8 staff member, ask the office.</p>}
+              <p>Saved {new Date(status.at).toLocaleString("en-AU", { timeZone: "Australia/Perth" })}: {status.jobs.length} of your scheduled job brief(s) (today and upcoming) with {status.files} photo/document(s), handbook, fault codes, commissioning and stop-work guides, brand support, your van stock.</p>
               <ul className="mt-2 space-y-1">
                 {status.jobs.map((j) => (
-                  <li key={j.uuid}><Link className="underline font-bold" href={`/jobs/${j.uuid}/brief`}>Job {j.jobNumber}</Link> {j.address}</li>
+                  <li key={j.uuid}><Link className="underline font-bold" href={`/jobs/${j.uuid}/brief`}>Job {j.jobNumber}</Link> {j.address}{j.done ? " (done)" : ""}</li>
                 ))}
               </ul>
             </div>
@@ -50,7 +52,7 @@ export default function OfflinePage() {
               setBusy("");
             }}
           >
-            {busy || (online ? "⬇ Save my jobs for offline (today + next 7 days)" : "Needs signal to save")}
+            {busy || (online ? "⬇ Save my scheduled jobs for offline (today + next 7 days)" : "Needs signal to save")}
           </button>
           <p className="text-xs text-muted mt-1">Do this before heading to a remote site. It also refreshes each time you open the app with signal.</p>
         </section>

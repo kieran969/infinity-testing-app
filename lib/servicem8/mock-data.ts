@@ -87,6 +87,27 @@ MOCK_JOBS.push({
   companyUuid: "co-grevillea",
 });
 
+// Synthetic finished / unsuccessful jobs for the "My jobs = scheduled to me" demo.
+MOCK_JOBS.push(
+  { uuid: "job-10475", jobNumber: "10475", status: "Completed", address: "3 Tuart Place, Bibra Lake WA 6163", description: "Sample: replace faulty RCBO, test and tag.", companyName: "Sample: Tuart Place Residence", companyUuid: "co-tuart" },
+  { uuid: "job-10468", jobNumber: "10468", status: "Unsuccessful", address: "9 Marri Court, Beeliar WA 6164", description: "Sample: quote not accepted.", companyName: "Sample: Marri Court Residence", companyUuid: "co-marri" },
+);
+
+/** Synthetic ServiceM8 job activities (offsets in days from today, Perth). */
+export const MOCK_ACTIVITIES: { staff: string; job: string; startDay: number; start: string; endDay: number; end: string; scheduled: boolean; active?: boolean }[] = [
+  { staff: "mock-staff-sam", job: "job-10475", startDay: 0, start: "06:30", endDay: 0, end: "07:15", scheduled: true },
+  { staff: "mock-staff-sam", job: "job-10482", startDay: 0, start: "07:30", endDay: 0, end: "15:30", scheduled: true },
+  { staff: "mock-staff-sam", job: "job-10502", startDay: -1, start: "08:00", endDay: 1, end: "16:00", scheduled: true },
+  { staff: "mock-staff-sam", job: "job-10490", startDay: 1, start: "08:00", endDay: 1, end: "12:00", scheduled: true },
+  { staff: "mock-staff-sam", job: "job-10530", startDay: 2, start: "09:00", endDay: 2, end: "13:00", scheduled: true },
+  { staff: "mock-staff-sam", job: "job-10520", startDay: -2, start: "08:00", endDay: -2, end: "12:00", scheduled: true },
+  { staff: "mock-staff-sam", job: "job-10468", startDay: 3, start: "08:00", endDay: 3, end: "10:00", scheduled: true },
+  { staff: "mock-staff-sam", job: "job-10511", startDay: 0, start: "13:00", endDay: 0, end: "14:00", scheduled: false },
+  { staff: "mock-staff-sam", job: "job-10511", startDay: 4, start: "08:00", endDay: 4, end: "09:00", scheduled: true, active: false },
+  { staff: "mock-staff-alex", job: "job-10520", startDay: 0, start: "08:00", endDay: 0, end: "12:00", scheduled: true },
+  { staff: "mock-staff-kim", job: "job-10511", startDay: 1, start: "07:00", endDay: 1, end: "11:00", scheduled: true },
+];
+
 export const MOCK_NOTES: Record<string, NoteRecord[]> = {
   "job-10482": [
     {

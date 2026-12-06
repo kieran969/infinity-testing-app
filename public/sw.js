@@ -1,5 +1,5 @@
 /* Infinity commissioning app shell. Drafts live in IndexedDB, not here. */
-const CACHE = "infinity-shell-v21";
+const CACHE = "infinity-shell-v22";
 /* Offline data for no-signal sites: job briefs, attachments, handbook, guides, stock. Kept across deploys, per device, cleared on sign-out. */
 const DATA = "infinity-data-v1";
 const PRECACHE = [
@@ -24,6 +24,11 @@ self.addEventListener("activate", (event) => {
     caches
       .keys()
       .then((keys) => Promise.all(keys.filter((key) => key !== CACHE && key !== DATA).map((key) => caches.delete(key))))
+      // On every update drop the saved "My jobs" list: the rule may have changed (scheduled-to-me only, no past days).
+      // The app re-fetches it next time there is signal; offline briefs/photos stay.
+      .then(() => caches.open(DATA))
+      .then((data) => data.keys().then((reqs) => Promise.all(reqs.filter((r) => /[?&]op=my-jobs\b/.test(r.url)).map((r) => data.delete(r)))))
+      .catch(() => undefined)
       .then(() => self.clients.claim()),
   );
 });

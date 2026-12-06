@@ -94,7 +94,9 @@ describe("heading to the wholesaler", () => {
     core.raiseReminder({ locationId: v.id, itemId: c["AC-SIL"].id, kind: "out" }, "sam-example");
     const p = await buildPickList("sam-example", { ai: false });
     expect(p.van?.id).toBe(v.id);
-    expect(p.jobs.map((j) => j.jobNumber)).toEqual(["10482", "10490", "10530"]);
+    // scheduled-to-me only: the multi-day job that started yesterday still counts today
+    expect(p.jobs.map((j) => j.jobNumber)).toEqual(["10502", "10482", "10490", "10530"]);
+    p.jobs.shift();
     expect(p.jobs[2].types).toEqual(["ev_charger"]);
     const mc4 = p.jobs.map((j) => j.lines.find((l) => l.key === "pv-mc4"));
     // 8 pairs on the van: job 1 needs 6 (grab 0), job 2 needs 6 but only 2 left (grab 4)
@@ -109,7 +111,7 @@ describe("heading to the wholesaler", () => {
     expect(JSON.stringify(p)).not.toMatch(/price|9\.5|31\.75|4\.4\b/);
     // look-ahead setting: today only
     core.saveWholesalerSettings({ daysAhead: 0, useAi: false });
-    expect((await buildPickList("sam-example")).jobs.map((j) => j.jobNumber)).toEqual(["10482"]);
+    expect((await buildPickList("sam-example")).jobs.map((j) => j.jobNumber)).toEqual(["10502", "10482"]);
   });
 
   it("AI review adjusts and adds lines; the prompt has no prices or contact details; failure falls back to kits", async () => {
@@ -144,7 +146,7 @@ describe("heading to the wholesaler", () => {
     core.raiseReminder({ locationId: v.id, itemId: c["AC-MC4"].id, kind: "low" }, "sam-example");
     const r = await staffGET(new Request(`${S}?op=wholesaler`, { headers: tech() }));
     expect(r.status).toBe(200);
-    expect((await r.json()).jobs.length).toBe(3);
+    expect((await r.json()).jobs.length).toBe(4);
     const body = { op: "grabbed", locationId: v.id, lines: [{ itemId: c["AC-MC4"].id, qty: 11 }], clientId: "g1" };
     expect(await (await staffPOST(post(S, tech(), body))).json()).toMatchObject({ ok: true, added: 1 });
     expect((await (await staffPOST(post(S, tech(), body))).json()).duplicate).toBe(true);

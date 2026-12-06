@@ -35,7 +35,7 @@ export default function HomePage() {
 
   const office = me?.role === "admin";
   const tiles: Tile[] = [
-    { id: "jobs", href: "/jobs", icon: "📋", label: "My jobs", sub: "Brief, variations, layout approval", badge: b?.awaiting ? `${b.awaiting} awaiting approval` : undefined, tone: "sun" },
+    { id: "jobs", href: "/jobs", icon: "📋", label: "My jobs", sub: "Scheduled to you in ServiceM8 · brief, variations", badge: b?.awaiting ? `${b.awaiting} awaiting approval` : undefined, tone: "sun" },
     { id: "time", href: "/time", icon: "⏱", label: "Timesheet", badge: clockIn ? "Clock in" : undefined },
     { id: "take5", href: "/jobs?form=take5-solar", icon: "✋", label: "Take 5", sub: "Before you start" },
     { id: "tests", href: "/jobs?form=solar-testing", icon: "📈", label: "Test sheets", sub: "Solar & battery" },
