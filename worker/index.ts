@@ -2,6 +2,7 @@
  * Worker entry: the vinext app plus the timesheet Durable Object and the reminder cron.
  * Crons are UTC. Perth is UTC+8 all year: 23:00 UTC Sun–Thu = 7:00 Mon–Fri, 10:00 UTC Mon–Fri = 18:00 Mon–Fri,
  * 00:00–09:00 UTC Mon–Fri = hourly 8:00–17:00 (restock reminders; 14:00 also runs the read-only ServiceM8 usage pull).
+ * "15 * * * *" only runs the forgotten check-out pushes (tech tools).
  * Restock reminders run on every tick and decide themselves (office window/interval). The weekly stock count push
  * (off by default) fires on whichever of 7:00 / 14:00 / 18:00 the office picked. Timesheet reminders only at 7:00 / 18:00.
  */
@@ -10,6 +11,7 @@ import { refreshPinOverrides } from "../lib/accounts";
 import { runReminders } from "../lib/timesheets/flow";
 import { PERTH_OFFSET_MS } from "../lib/timesheets/time";
 import { runMorningPickList, runRestockReminders, runStockReminder, syncUsage } from "../lib/stock/flow";
+import { runCheckoutReminders } from "../lib/tech/flow";
 
 export { TimesheetStore } from "../lib/timesheets/do";
 
@@ -24,6 +26,11 @@ export default {
     return (app as { fetch(r: Request, e: unknown, c: Ctx): Promise<Response> }).fetch(request, env, ctx);
   },
   async scheduled(controller: Controller, _env: unknown, ctx: Ctx) {
+    // :15 every hour: "still checked in?" pushes until the tech checks out (never auto-closes; quiet 22:00-06:00 Perth).
+    if (controller.cron === "15 * * * *") {
+      ctx.waitUntil(runCheckoutReminders(new Date(controller.scheduledTime)).then((r) => console.log(JSON.stringify({ checkoutReminders: r })), (e) => console.error("checkout reminders failed", e)));
+      return;
+    }
     const perthHour = new Date(controller.scheduledTime + PERTH_OFFSET_MS).getUTCHours();
     const at = new Date(controller.scheduledTime);
     const stock = runStockReminder(at, { perthHour }).then(

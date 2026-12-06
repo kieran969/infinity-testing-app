@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { kvGet, kvSet } from "./db";
+import { outboxCount } from "./outbox";
 import { freshMyJobs, MY_JOBS_RULE, type MyJobsPayload } from "@/lib/site/myjobs-rule";
 import type { RawPhoto } from "./stock";
 
@@ -120,10 +121,10 @@ export async function flushSiteQueue(): Promise<number> {
   return sent;
 }
 
-/** Everything waiting to sync on this phone: forms (Take 5, test sheets, warranty), timesheets, stock, on-site tools. */
+/** Everything waiting to sync on this phone: forms (Take 5, test sheets, warranty), timesheets, stock, on-site tools, tech outbox. */
 export async function pendingCount(): Promise<{ total: number; parts: Record<string, number> }> {
   const len = async (k: string) => ((await kvGet<unknown[]>(k)) || []).length;
-  const parts = { forms: await len("upload-queue"), time: await len("time-queue"), stock: await len("stock-queue"), site: await len(KEY) };
+  const parts = { forms: await len("upload-queue"), time: await len("time-queue"), stock: await len("stock-queue"), site: await len(KEY), tech: await outboxCount() };
   return { total: Object.values(parts).reduce((a, b) => a + b, 0), parts };
 }
 
@@ -220,18 +221,23 @@ export async function downloadForOffline(onProgress?: (msg: string) => void): Pr
     say(`Job ${j.jobNumber}…`);
     const b = (await fetch(`/api/site?op=brief&job=${encodeURIComponent(j.uuid)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { brief?: { attachments: { uuid: string; kind?: string }[]; design?: { pylon?: { snapshotUrl?: string } | null } } } | null;
     await warm(`/api/jobs/${j.uuid}`);
+    await warm(`/api/tech?op=state&job=${encodeURIComponent(j.uuid)}`);
+    // Documents tab: every PDF/document on the job (proposal, prelim, SLD, bills) plus the photos the brief skipped.
+    const full = (await fetch(`/api/jobs/${j.uuid}`).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { attachments?: { uuid: string; kind?: string }[] } | null;
+    const briefIds = new Set((b?.brief?.attachments || []).map((a) => a.uuid));
+    for (const a of (full?.attachments || []).filter((x) => !briefIds.has(x.uuid)).slice(0, 60)) files += (await warm(`/api/jobs/${j.uuid}/attachment/${a.uuid}`)) ? 1 : 0;
     await warm(`/api/site?op=job&job=${encodeURIComponent(j.uuid)}`);
     for (const a of (b?.brief?.attachments || []).slice(0, 40)) {
       if (a.kind === "image" || a.kind === "pdf") files += (await warm(`/api/jobs/${j.uuid}/attachment/${a.uuid}`)) ? 1 : 0;
     }
     if (b?.brief?.design?.pylon?.snapshotUrl) await warm(`/api/site/pylon-image/${j.uuid}`);
-    for (const p of ["", "/brief", "/stuck", "/variation", "/layout"]) await warmPage(`/jobs/${j.uuid}${p}`, seen);
+    for (const p of ["", "/brief", "/stuck", "/variation", "/layout", "/complete"]) await warmPage(`/jobs/${j.uuid}${p}`, seen);
   }
   say("Handbook…");
   const hbk = (await fetch("/api/handbook").then((r) => (r.ok ? r.json() : { pages: [] })).catch(() => ({ pages: [] }))) as { pages: { slug: string }[] };
   for (const p of hbk.pages) await warm(`/api/handbook/${p.slug}`);
   say("Guides, stock and screens…");
-  for (const u of ["/api/site?op=content", "/api/site?op=var-items", "/api/site?op=home", "/api/site?op=threads", "/api/stock?op=me", "/api/me", "/api/staff"]) await warm(u);
+  for (const u of ["/api/site?op=content", "/api/site?op=var-items", "/api/site?op=home", "/api/site?op=threads", "/api/stock?op=me", "/api/me", "/api/staff", "/api/tech?op=mine", "/api/tech?op=catalogue", "/api/tech?op=staff"]) await warm(u);
   const content = await fetch("/api/site?op=content").then((r) => (r.ok ? r.json() : null)).catch(() => null);
   if (content) await kvSet("site-content", content);
   for (const p of ["/home", "/jobs", "/time", "/stock", "/stock/used", "/stock/count", "/stock/find", "/stock/reminders", "/stock/wholesaler", "/handbook", "/guides", "/guides/fault", "/guides/models", "/guides/commissioning", "/guides/stop-work", "/guides/support", "/offline"]) await warmPage(p, seen);

@@ -1,5 +1,5 @@
 /* Infinity commissioning app shell. Drafts live in IndexedDB, not here. */
-const CACHE = "infinity-shell-v26";
+const CACHE = "infinity-shell-v28";
 /* Offline data for no-signal sites: job briefs, attachments, handbook, guides, stock. Kept across deploys, per device, cleared on sign-out. */
 const DATA = "infinity-data-v1";
 const PRECACHE = [
@@ -59,6 +59,7 @@ function offlineApi(url) {
   const p = url.pathname;
   if (p === "/api/site") return SITE_OPS.test(url.searchParams.get("op") || "");
   if (p === "/api/stock") return (url.searchParams.get("op") || "me") === "me";
+  if (p === "/api/tech") return /^(state|mine|catalogue|staff)$/.test(url.searchParams.get("op") || "");
   return (
     p === "/api/me" ||
     p === "/api/staff" ||

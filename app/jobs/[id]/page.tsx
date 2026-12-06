@@ -12,11 +12,15 @@ import { relatedTestValues } from "@/lib/client/related";
 import { setAssistantContext } from "@/lib/client/assistant-context";
 import { rememberJob } from "@/lib/client/stock";
 import { JobTools } from "@/components/site/JobTools";
+import { CheckInBar, CheckinHistory, CompleteLink, DocumentsTab, JobOutbox, MaterialsTab, NotEnabled, NotesTab, PhotosTab } from "@/components/tech/TechTools";
+import { canUse, useTechState } from "@/lib/client/tech";
 import { draftKeyFor, formsDone, groups, startValues, suggestedGroup } from "@/lib/forms/runtime";
 import type { SheetDraft } from "@/lib/sheets/types";
 
-type Job = { uuid: string; jobNumber: string; address: string; companyName: string; description: string; status: string; purchaseOrder?: string };
-type Note = { uuid: string; note: string };
+type Job = { uuid: string; jobNumber: string; address: string; companyName: string; description: string; status: string; purchaseOrder?: string; contact?: { name: string; phone: string; email: string } };
+type Note = { uuid: string; note: string; createDate?: string };
+type Tab = "job" | "docs" | "photos" | "notes" | "materials";
+const TABS: [Tab, string][] = [["job", "Job"], ["docs", "Docs"], ["photos", "Photos"], ["notes", "Notes"], ["materials", "Materials"]];
 type Att = { uuid: string; name: string; fileType?: string; timestamp?: string; kind?: "image" | "pdf" | "other" };
 
 export default function JobPage() {
@@ -31,6 +35,17 @@ export default function JobPage() {
   const [busy, setBusy] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, boolean>>({});
   const scan = useJobScan(params.id);
+  const tech = useTechState(params.id);
+  const [tab, setTab] = useState<Tab>("job");
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab") as Tab | null;
+    if (t && TABS.some(([k]) => k === t)) setTab(t);
+  }, []);
+  // The ServiceM8 "opened" tick on today's booking, like the ServiceM8 app does when a tech opens the job.
+  useEffect(() => {
+    if (!canUse(tech.state, "checkin") || typeof navigator !== "undefined" && navigator.onLine === false) return;
+    fetch("/api/tech", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "opened", jobUuid: params.id }) }).catch(() => undefined);
+  }, [tech.state, params.id]);
 
   // Download the staff list while online so the technician pickers work offline on site.
   useEffect(() => {
@@ -134,25 +149,27 @@ export default function JobPage() {
         <p className="text-sm font-bold text-sun-deep">{job.status}</p>
         <h1 className="text-2xl font-bold leading-tight">{job.companyName}</h1>
         <p className="text-lg mt-1">{job.address}</p>
+        <NotEnabled state={tech.state} />
+        <CheckInBar job={job} state={tech.state} onChanged={() => setTimeout(tech.reload, 1500)} />
+        <CheckinHistory state={tech.state} />
+        <JobOutbox jobUuid={job.uuid} />
+        <nav className="mt-4 grid grid-cols-5 border-2 border-ink sticky top-12 z-10 bg-white" data-testid="job-tabs">
+          {TABS.map(([k, label]) => (
+            <button key={k} type="button" onClick={() => setTab(k)} data-testid={`tab-${k}`} className={`py-2 text-sm font-bold ${tab === k ? "bg-ink text-sun" : "bg-white"}`}>
+              {label}{k === "docs" ? ` ${attachments.filter((a) => a.kind !== "image").length}` : k === "photos" ? ` ${attachments.filter((a) => a.kind === "image").length}` : k === "notes" ? ` ${notes.length}` : ""}
+            </button>
+          ))}
+        </nav>
+        {tab === "docs" && <DocumentsTab jobUuid={job.uuid} attachments={attachments} />}
+        {tab === "photos" && <PhotosTab job={job} state={tech.state} attachments={attachments} />}
+        {tab === "notes" && <NotesTab job={job} state={tech.state} notes={notes} />}
+        {tab === "materials" && <MaterialsTab job={job} state={tech.state} />}
+        {tab === "job" && (
+        <>
         <p className="mt-4 whitespace-pre-wrap text-sm bg-surface border border-line p-3">{job.description}</p>
         <JobTools job={job} />
         <Link href={`/stock/used?job=${encodeURIComponent(job.jobNumber)}`} className="mt-3 tap grid place-items-center bg-ink text-sun font-bold" data-testid="job-used-stock">➖ Used stock on this job</Link>
-        <h2 className="mt-6 font-bold">Notes</h2>
-        <ul className="mt-2 space-y-2">
-          {notes.map((note) => (
-            <li key={note.uuid} className="text-sm bg-white border border-line p-3 whitespace-pre-wrap">
-              {note.note}
-            </li>
-          ))}
-          {notes.length === 0 && <li className="text-sm text-muted">No notes on this job.</li>}
-        </ul>
-        <h2 className="mt-6 font-bold">Photos on the job</h2>
-        <div className="mt-2 flex gap-2 overflow-x-auto">
-          {attachments.filter((att) => att.kind !== "pdf" && att.kind !== "other").map((att) => (
-            <img key={att.uuid} src={`/api/jobs/${job.uuid}/attachment/${att.uuid}`} alt={att.name} loading="lazy" decoding="async" className="h-24 w-24 shrink-0 object-cover border-2 border-ink" />
-          ))}
-          {attachments.length === 0 && <p className="text-sm text-muted">No photos yet.</p>}
-        </div>
+        <CompleteLink job={job} state={tech.state} />
         <ScanBanner scan={scan} jobId={params.id} onRetry={() => startJobScan(params.id, attachments, { force: true })} />
         <h2 className="mt-6 text-xl font-bold">Documents done on this job</h2>
         <ul className="mt-2 space-y-1" data-testid="done-forms">
@@ -198,12 +215,16 @@ export default function JobPage() {
             );
           })}
         </div>
+        </>
+        )}
       </main>
+      {tab === "job" && (
       <div className="fixed bottom-0 inset-x-0 bg-ink p-3 safe-bottom">
         <button type="button" data-testid="start-form" className="tap w-full max-w-lg mx-auto block bg-sun text-ink font-bold text-lg disabled:opacity-50" disabled={!selected || busy} onClick={start}>
           {selected ? (selected.usesPlates ? `${drafts[selected.template.id] ? "Continue" : "Start"}: data plates` : `${drafts[selected.template.id] ? "Continue" : "Start"} ${selected.groupName}`) : "Pick a form"}
         </button>
       </div>
+      )}
     </>
   );
 }
