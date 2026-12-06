@@ -1,5 +1,5 @@
 /* Infinity commissioning app shell. Drafts live in IndexedDB, not here. */
-const CACHE = "infinity-shell-v23";
+const CACHE = "infinity-shell-v25";
 /* Offline data for no-signal sites: job briefs, attachments, handbook, guides, stock. Kept across deploys, per device, cleared on sign-out. */
 const DATA = "infinity-data-v1";
 const PRECACHE = [
@@ -14,6 +14,7 @@ const PRECACHE = [
 ];
 
 self.addEventListener("install", (event) => {
+  self.skipWaiting(); // take over straight away, even if precaching a file fails
   event.waitUntil(
     caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)).then(() => self.skipWaiting()),
   );
