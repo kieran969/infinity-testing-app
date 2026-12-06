@@ -33,7 +33,7 @@ async function locationFor(s: Session, requested: unknown): Promise<Location> {
     if (typeof requested === "string" && requested) return st("getLocation", requested);
     const own = await st("vanFor", s.staffId);
     if (own) return own;
-    throw new ValidationError({ locationId: "Pick a van." });
+    throw Object.assign(new ValidationError({ locationId: "No vehicle assigned to you. Choose a van or the workshop to view." }), { noVehicle: true });
   }
   const own = await st("vanFor", s.staffId);
   if (!own) throw Object.assign(new Error("No van is assigned to you yet. Ask the office to assign one."), { status: 404 });
@@ -49,8 +49,10 @@ export async function staffGet(s: Session, op: string, q: URLSearchParams): Prom
     } catch (e) {
       if ((e as { status?: number }).status === 403) throw e;
     }
-    const vans = isAdmin(s) ? (await st("listLocations")).filter((l) => l.kind === "van") : [];
-    if (!loc) return { van: null, vans, admin: isAdmin(s) };
+    // Office can look at any van or the workshop; nobody without a vehicle is made to pick one.
+    const vans = isAdmin(s) ? (await st("listLocations")).filter((l) => l.kind === "van" || l.kind === "workshop").map((l) => ({ id: l.id, name: l.name, kind: l.kind, staffName: l.staffId ? accountById(l.staffId)?.name || "" : "" })) : [];
+    const ownVan = await st("vanFor", s.staffId);
+    if (!loc) return { van: null, vans, admin: isAdmin(s), ownVan: null };
     const month = perthDay().slice(0, 7);
     const pars = await st("listPars", loc.id);
     const tools = await st("listTools", { locationId: loc.id, staffId: loc.staffId || undefined });
@@ -59,7 +61,8 @@ export async function staffGet(s: Session, op: string, q: URLSearchParams): Prom
     return {
       admin: isAdmin(s),
       vans,
-      van: { id: loc.id, name: loc.name, staffName: loc.staffId ? accountById(loc.staffId)?.name || "" : "" },
+      ownVan: ownVan ? { id: ownVan.id, name: ownVan.name } : null,
+      van: { id: loc.id, name: loc.name, kind: loc.kind, staffName: loc.staffId ? accountById(loc.staffId)?.name || "" : "" },
       pars: isAdmin(s) ? pars : pars.map(staffPar),
       transfers: await st("listTransfers", { locationId: loc.id, status: "pending" }),
       pending: (await st("listPending", { locationId: loc.id, status: ["pending"] })).map((p) => ({ id: p.id, jobNumber: p.jobNumber, name: p.name, description: p.description, itemId: p.itemId, qty: p.qty, at: p.at })),

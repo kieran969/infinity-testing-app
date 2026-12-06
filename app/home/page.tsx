@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Header } from "@/components/Header";
 import { offlineStatus, useOnline, type OfflineStatus } from "@/lib/client/site";
 
-type Me = { staffId: string; name: string; role: string; timesheet: boolean };
+type Me = { staffId: string; name: string; role: string; timesheet: boolean; vehicle?: { id: string; name: string } | null };
 type Badges = { awaiting: number; stuckReplies: number; officeOpen: number; faqSuggested: number };
 type Tile = { href: string; icon: string; label: string; sub?: string; badge?: string | number; tone?: "sun" | "ink" | "white"; id: string };
 
@@ -41,8 +41,14 @@ export default function HomePage() {
     { id: "warranty", href: "/jobs?form=warranty-claim", icon: "🛡", label: "Warranty", sub: "Claim form" },
     { id: "stuck", href: "/jobs?go=stuck", icon: "🆘", label: "I'm stuck", sub: "AI fault finding, then office", badge: b?.stuckReplies ? `${b.stuckReplies} repl${b.stuckReplies === 1 ? "y" : "ies"}` : undefined, tone: "ink" },
     { id: "guides", href: "/guides", icon: "🔎", label: "Fault finder", sub: "Codes, commissioning, brand support" },
-    { id: "stock", href: "/stock", icon: "🚐", label: "My van / Stock" },
-    { id: "used", href: "/stock/used", icon: "➖", label: "Used stock", sub: "Mark it off" },
+    ...(me?.vehicle
+      ? [
+          { id: "stock", href: "/stock", icon: "🚐", label: "My van", sub: me.vehicle.name },
+          { id: "used", href: "/stock/used", icon: "➖", label: "Used stock", sub: "Mark it off" },
+        ]
+      : me && office
+        ? [{ id: "stock", href: "/stock", icon: "🏭", label: "Stock", sub: "No vehicle assigned · view any van or the workshop" }]
+        : []),
     { id: "find", href: "/stock/find", icon: "📦", label: "Find a part", sub: "Which van has it" },
     { id: "handbook", href: "/handbook", icon: "📖", label: "Handbook" },
     { id: "leave", href: "/time/leave", icon: "🌴", label: "Leave" },
@@ -57,6 +63,7 @@ export default function HomePage() {
     { id: "wclaims", href: "/admin/warranty", icon: "🛠", label: "Warranty claims" },
     { id: "pins", href: "/admin/staff", icon: "🔑", label: "Staff & PINs" },
     { id: "reports", href: "/admin/stock/reports", icon: "📊", label: "Stock reports" },
+    { id: "vehicles", href: "/admin/stock/vans", icon: "🚚", label: "Vehicles & drivers", sub: "Assign vans" },
   ];
 
   const tile = (t: Tile) => (

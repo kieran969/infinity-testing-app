@@ -1,3 +1,4 @@
+import { slimContentFile } from "./guides";
 import { accountById } from "@/lib/accounts";
 import type { Session } from "@/lib/auth";
 import { hb } from "@/lib/handbook/store";
@@ -156,7 +157,7 @@ export async function staffGet(s: Session, op: string, q: URLSearchParams): Prom
       return { threads: await site("listThreads", isAdmin(s) && q.get("all") ? {} : { staffId: s.staffId, limit: 30 }) };
     case "content": {
       const set = await site("getSettings");
-      return { files: (await site("getContent")).map((f) => ({ name: f.name, body: f.body })), settings: { noShowWaitMin: set.noShowWaitMin, exportLimitText: set.exportLimitText } };
+      return { files: (await site("getContent")).map((f) => slimContentFile({ name: f.name, body: f.body })), settings: { noShowWaitMin: set.noShowWaitMin, exportLimitText: set.exportLimitText } };
     }
     case "awaiting": {
       const vars = await site("listVariations", { status: "awaiting", limit: 200 });

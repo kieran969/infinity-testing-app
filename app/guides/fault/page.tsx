@@ -8,7 +8,7 @@ import { findSupport, NoContent, Sources, SupportCard, useGuides } from "@/compo
 import { kvSet } from "@/lib/client/db";
 import { useOnline } from "@/lib/client/site";
 import type { RawPhoto } from "@/lib/client/stock";
-import { codeVariants, normCode, searchGuides, type FaultEntry } from "@/lib/site/guides";
+import { codeVariants, modelsIn, normCode, searchGuides, type FaultEntry } from "@/lib/site/guides";
 
 type Read = { brand: string; model: string; code: string; screenText: string; device: string; ok: boolean };
 
@@ -53,6 +53,9 @@ export default function FaultFinderPage() {
   const shown: FaultEntry | null = g && pick != null ? g.faults[pick] || null : g && exact.length === 1 ? g.faults[exact[0]] : null;
   const brand = shown?.brand || read?.brand || query.split(/\s+/)[0] || "";
   const support = findSupport(g, brand);
+  // The model on the screen/label (or typed) → its manual and the codes saved for it.
+  const model = g ? modelsIn(g, [read?.brand, read?.model, read?.screenText, query].filter(Boolean).join(" "), 1)[0] || null : null;
+  const modelIdx = model && g ? g.models.indexOf(model) : -1;
 
   async function toWarranty() {
     await kvSet("warranty-prefill:any", {
@@ -72,6 +75,7 @@ export default function FaultFinderPage() {
         <div className="mt-2">
           <PhotoStrip photos={photos} max={1} testId="fault-photo" onChange={(p) => { setPhotos(p); if (p[0]) void readPhoto(p[0]); }} />
         </div>
+        <Link href="/guides/models" className="mt-2 block border-2 border-ink bg-white p-2 text-sm font-bold" data-testid="pick-model">📘 Pick a model: its manual, codes and commissioning →</Link>
         {busy && <p className="mt-2 font-bold">Reading the screen…</p>}
         {!online && <p className="mt-2 text-sm bg-sun p-2 border-2 border-ink">No signal: photo reading is off. Type the code to search the saved codes on this phone.</p>}
         {error && <p className="mt-2 text-danger font-bold">{error}</p>}
@@ -80,6 +84,12 @@ export default function FaultFinderPage() {
             <p><b>Read:</b> {[read.brand, read.model].filter(Boolean).join(" ") || "Unknown device"} {read.code ? <>· code <b>{read.code}</b></> : "· no code seen"}</p>
             {read.screenText && <p className="text-xs text-muted mt-1">“{read.screenText}”</p>}
           </div>
+        )}
+        {model && (
+          <Link href={`/guides/models?m=${modelIdx}`} className="mt-3 block border-2 border-ink bg-sun/40 p-2 text-sm" data-testid="fault-model">
+            <b>{model.brand} {model.model}</b>
+            <span className="block text-xs">{model.manuals.length ? `📘 ${model.manuals[0].title}` : "No manual saved"} · {model.coverage === "yes" ? "saved codes from this manual" : model.coverage === "partial" ? "codes partly covered" : "manual link only"} →</span>
+          </Link>
         )}
         <input className="mt-3 tap w-full border-2 border-ink px-3 text-lg" value={q} onChange={(e) => { setQ(e.target.value); setPick(null); setRead(null); }} placeholder="Brand + code, e.g. Fronius 567" data-testid="fault-q" />
         {g && !g.faults.length && <NoContent what="Fault codes" />}

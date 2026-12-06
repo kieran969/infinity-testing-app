@@ -109,8 +109,11 @@ export type VanTool = { id: string; name: string; serial: string; category: stri
 export type VanCheckRec = { id: string; month: string; at: string; signedName: string; photos: { left?: string; right?: string; rear?: string }; checklist: Record<string, string>; notes: string; fails: number };
 export type MyVan = {
   admin: boolean;
-  vans: { id: string; name: string }[];
-  van: { id: string; name: string; staffName: string } | null;
+  /** Office view list: every van and the workshop. */
+  vans: { id: string; name: string; kind?: string; staffName?: string }[];
+  /** The vehicle assigned to the signed-in person (server-side), or null for non-drivers. */
+  ownVan?: { id: string; name: string } | null;
+  van: { id: string; name: string; kind?: string; staffName: string } | null;
   pars: VanPar[];
   transfers: { id: string; fromId: string; createdAt: string; note: string; lines: { itemId: string; description: string; unit: string; qty: number }[] }[];
   pending: { id: string; jobNumber: string; name: string; description: string; itemId: string | null; qty: number; at: string }[];

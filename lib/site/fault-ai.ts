@@ -5,7 +5,7 @@ import { hb } from "@/lib/handbook/store";
 import { listNotes, searchAllJobs } from "@/lib/servicem8/client";
 import { st } from "@/lib/stock/store";
 import type { Brief } from "./brief";
-import { parseGuides, searchGuides, supportHours, withSettings, type Guides } from "./guides";
+import { categoryLabel, faultsForModel, modelsIn, parseGuides, searchGuides, supportHours, withSettings, type Guides, type ModelEntry } from "./guides";
 import { site } from "./store";
 import type { Source, StuckThread, Suggest } from "./types";
 
@@ -24,7 +24,7 @@ const SYSTEM = `You are Infinity Electrical & Solar's fault-finding assistant fo
 
 How to help:
 - Work ONE step at a time. Ask one clarifying question or give one check to do, then wait for the result. Keep each reply under about 120 words. Use short numbered steps only when a check has several parts.
-- Start from what you know: the job (below), the photos, and the tools. Use the tools before guessing: guides_search for fault codes and commissioning steps, past_jobs for how Infinity fixed the same brand/model/symptom before, handbook_search for how Infinity does things, warranty_playbook for the manufacturer's claim route, find_part when a part is needed, support_contact for the brand's tech support line. Use web search for manufacturer manuals, fault code meanings and service bulletins; prefer manufacturer sources and say where it came from.
+- Start from what you know: the job (below), the photos, and the tools. Use the tools before guessing: guides_search for fault codes and commissioning steps, model_lookup for the exact models Infinity buys (manual links, how well the saved codes cover that model, its commissioning guide), past_jobs for how Infinity fixed the same brand/model/symptom before, handbook_search for how Infinity does things, warranty_playbook for the manufacturer's claim route, find_part when a part is needed, support_contact for the brand's tech support line. Use web search for manufacturer manuals, fault code meanings and service bulletins; prefer manufacturer sources and say where it came from.
 - On the first reply about a fault, ALWAYS check guides_search (Infinity's saved fault codes) and past_jobs before answering, and use web search when the saved guides don't cover the code or model. Say briefly what you checked.
 - Read photos carefully (error screens, data plates, wiring, isolators, meters). Quote codes and model numbers exactly.
 
@@ -39,6 +39,7 @@ Only when an outcome clearly fits, add ONE final line exactly like: [[suggest: f
 
 const TOOLS = [
   { type: "function", name: "guides_search", description: "Search Infinity's fault codes, commissioning guides, stop-work decision guides and brand support contacts.", parameters: { type: "object", properties: { query: { type: "string", description: "brand, model, code or symptom" } }, required: ["query"] } },
+  { type: "function", name: "model_lookup", description: "Look up a model Infinity buys (inverter, battery, EV charger, optimiser): official manual links, whether the saved fault codes and commissioning come from that exact manual (yes/partial/no), and the saved codes for it.", parameters: { type: "object", properties: { query: { type: "string", description: "model or SKU, e.g. SAJ H2-5K-S2, KH9.9, E5KS-D22" } }, required: ["query"] } },
   { type: "function", name: "past_jobs", description: "Find past ServiceM8 jobs with the same brand/model/fault code/symptom and read their notes (what fixed it).", parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } },
   { type: "function", name: "handbook_search", description: "Search the Infinity staff handbook (procedures, who approves what, warranty process, safety).", parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } },
   { type: "function", name: "warranty_playbook", description: "The manufacturer warranty claim route and evidence Infinity needs for a brand.", parameters: { type: "object", properties: { brand: { type: "string" } }, required: ["brand"] } },
@@ -61,6 +62,19 @@ export function resetGuidesCache(): void {
 }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
+
+/** One model for the AI: manuals, coverage, commissioning page, and the saved codes (short). */
+export function modelText(g: Guides, m: ModelEntry): string {
+  const codes = faultsForModel(g, m).map((i) => g.faults[i].code);
+  return [
+    `MODEL ${m.brand} ${m.model} (${categoryLabel(m.category)}${m.sku ? `, SKU ${m.sku}` : ""})`,
+    m.manuals.length ? `Manuals: ${m.manuals.map((l) => `${l.title} <${l.url}>`).join("; ")}` : "Manuals: none saved (use web search for the manufacturer manual).",
+    `Saved fault codes/commissioning from this exact manual: ${m.coverage}${m.coverage === "no" ? " (don't rely on the brand's saved codes for this model)" : ""}`,
+    codes.length ? `Saved codes for it: ${clip(codes.join(", "), 500)} (use guides_search with the code for steps)` : "",
+    m.commissioning ? `Commissioning guide in the app: Guides > Commissioning > ${m.brand}` : "No commissioning guide in the app for this model.",
+    m.note ? `Note: ${m.note}` : "",
+  ].filter(Boolean).join("\n");
+}
 
 export async function runTool(name: string, args: Record<string, unknown>, ctx: { jobUuid: string }): Promise<string> {
   const q = String(args.query || args.brand || "").slice(0, 200);
@@ -94,9 +108,17 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
             const leaves = t ? Object.values(t.nodes).filter((n) => !n.options.length).map((n) => `- ${withSettings(n.text, guideSettings)} [${(n.actions || []).join(", ")}]`).join("\n") : "";
             return `STOP-WORK GUIDE "${h.title}" (the installer can open it under Guides > Stop-work)\nFirst question: ${withSettings(h.snippet, guideSettings)}\nOutcomes:\n${clip(leaves, 1500)}`;
           }
+          if (h.type === "model") return modelText(g, g.models[Number(h.ref.split(":")[1])]);
           return `SUPPORT ${h.title}: ${h.snippet}`;
         })
         .join("\n---\n");
+    }
+    if (name === "model_lookup") {
+      const g = await loadGuides();
+      if (!g.models.length) return "No model list uploaded yet.";
+      const found = modelsIn(g, q, 3);
+      const list = found.length ? found : searchGuides(g, q, 20).filter((h) => h.type === "model").slice(0, 3).map((h) => g.models[Number(h.ref.split(":")[1])]);
+      return list.length ? list.map((m) => modelText(g, m)).join("\n---\n") : "That model isn't on Infinity's bought-models list. Use web search for the manufacturer manual.";
     }
     if (name === "past_jobs") {
       const found = (await searchAllJobs(q)).jobs.filter((j) => j.uuid !== ctx.jobUuid).slice(0, 6);
@@ -202,9 +224,12 @@ export async function askFaultAi(thread: StuckThread, brief: Brief | null, photo
   if (!readEnv("OPENAI_API_KEY")) return fallbackReply(thread, "The AI isn't set up on the server (no OpenAI key).");
   const model = readEnv("OPENAI_FAULT_MODEL") || FAULT_MODEL_DEFAULT;
   let webTool = readEnv("OPENAI_WEB_SEARCH_TOOL") || "web_search";
-  await loadGuides().catch(() => null);
+  const guides = await loadGuides().catch(() => null);
+  const jobText = brief ? `${brief.job.description} ${brief.system.map((x) => x.value).join(" ")} ${brief.materials.map((x) => x.name).join(" ")}` : "";
+  const named = guides && jobText ? modelsIn(guides, jobText, 3) : [];
+  const modelsCtx = named.length ? `\n\nMODELS ON THIS JOB (Infinity's bought-models list):\n${named.map((m) => modelText(guides!, m)).join("\n---\n")}` : "";
   const policy = guideSettings ? `\n\nINFINITY POLICY (office settings):\n- Export limit wording: ${guideSettings.exportLimitText}\n- Customer no-show / no access: knock, call from the app, wait ${guideSettings.noShowWaitMin} minutes past the booking window start, then escalate to the office.` : "";
-  const input: InputItem[] = [{ role: "developer", content: `${SYSTEM}${policy}\n\nTHE JOB (from ServiceM8, read-only):\n${jobContext(brief, thread)}\nInstaller: ${thread.staffName}. Today (Perth): ${new Date().toLocaleDateString("en-AU", { timeZone: "Australia/Perth" })}.` }, ...toInput(thread, photos)];
+  const input: InputItem[] = [{ role: "developer", content: `${SYSTEM}${policy}\n\nTHE JOB (from ServiceM8, read-only):\n${jobContext(brief, thread)}${modelsCtx}\nInstaller: ${thread.staffName}. Today (Perth): ${new Date().toLocaleDateString("en-AU", { timeZone: "Australia/Perth" })}.` }, ...toInput(thread, photos)];
   const refs: string[] = [];
   const sources: Source[] = [];
   for (let round = 0; round < 6; round++) {

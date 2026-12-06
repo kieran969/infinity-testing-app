@@ -6,7 +6,7 @@ import { renderVariation, variationTotals } from "@/lib/pdf/variation";
 import { accessLines, findExportLimit } from "@/lib/site/brief";
 import { SiteCore } from "@/lib/site/core";
 import { askFaultAi, parseSuggest, readScreen, resetGuidesCache, runTool } from "@/lib/site/fault-ai";
-import { dialNumbers, hoursInPerth, isExportStep, parseGuides, searchGuides, supportHours, telHref, withSettings } from "@/lib/site/guides";
+import { dialNumbers, faultsForModel, hoursInPerth, isExportStep, modelsIn, parseGuides, slimContentFile, searchGuides, supportHours, telHref, withSettings } from "@/lib/site/guides";
 import { useLocalSite } from "@/lib/site/store";
 import { DEFAULT_EXPORT_TEXT, type StuckThread } from "@/lib/site/types";
 import { writeBack, writebackMode } from "@/lib/site/writeback";
@@ -228,6 +228,39 @@ describe("fault-finding AI", () => {
     const out = await runTool("support_contact", { brand: "Beta" }, { jobUuid: "j" });
     expect(out).not.toContain("1800 123 456");
     expect(out).toMatch(/not verified/);
+  });
+  it("models list: pick a model → manual, its codes and commissioning; the AI can look it up", async () => {
+    // Fake content only (the real pack is uploaded to the server, never in git).
+    const models = { meta: { generated: "x" }, servicem8_crosscheck: { lines_mentioning: { Acme: 3 } }, models: [
+      { brand: "Acme", model: "AX-5K-S2 (hybrid, 1-ph)", category: "inverter", supplier_sku: "AX-5K-S2", qty_bought: 25, suppliers: ["Wholesaler One"], first_bought: "2026-01-01", manuals: [{ title: "Acme AX manual", url: "https://acme.example/ax.pdf" }], fault_codes: "yes", commissioning_page: "commissioning/acme.json", note: "" },
+      { brand: "Acme", model: "Wallbox 7", category: "ev_charger", supplier_sku: "AW7", manuals: [{ title: "Wallbox", url: "https://acme.example/w.pdf" }], fault_codes: "partial", commissioning_page: null, note: "LED patterns only" },
+      { brand: "Zeta", model: "ZT-10 battery", category: "battery", manuals: [], fault_codes: "no", note: "One unit." },
+    ] };
+    const faults = { brands: [
+      { brand: "Acme", models_covered: "AX series", codes: [{ code: "F23", name: "Isolation", meaning: "Low insulation" }] },
+      { brand: "EV chargers (Acme Wallbox)", codes: [{ code: "E1", name: "Earth", meaning: "PE missing" }] },
+    ] };
+    const files = [{ name: "models.json", body: JSON.stringify(models) }, { name: "fault-codes.json", body: JSON.stringify(faults) }];
+    const slim = slimContentFile(files[0]);
+    expect(slim.body).not.toMatch(/qty_bought|Wholesaler One|first_bought|servicem8_crosscheck/);
+    const g = parseGuides([slim, files[1]]);
+    expect(g.models).toHaveLength(3);
+    const [ax, wall, zeta] = g.models;
+    expect(ax).toMatchObject({ brand: "Acme", coverage: "yes", commissioning: "acme", manuals: [{ url: "https://acme.example/ax.pdf" }] });
+    expect(faultsForModel(g, ax).map((i) => g.faults[i].code)).toEqual(["F23"]);
+    expect(faultsForModel(g, wall).map((i) => g.faults[i].code)).toEqual(["E1"]);
+    expect(faultsForModel(g, zeta)).toEqual([]);
+    expect(modelsIn(g, "Customer's Acme AX-5K-S2 shows F23 every morning")[0]).toBe(ax);
+    expect(searchGuides(g, "AX-5K-S2 manual").some((h) => h.type === "model")).toBe(true);
+    core.putContent(files);
+    resetGuidesCache();
+    const out = await runTool("model_lookup", { query: "AX-5K-S2" }, { jobUuid: "j" });
+    expect(out).toContain("https://acme.example/ax.pdf");
+    expect(out).toContain("F23");
+    expect(out).toMatch(/Commissioning guide in the app/);
+    // the phone gets the slim file from the content API
+    const res = await siteGET(new Request("http://x/api/site?op=content", { headers: { cookie: `${cookieName()}=${sessionCookie(accountById("sam-example")!)}` } }));
+    expect(JSON.stringify(await res.json())).not.toMatch(/qty_bought|Wholesaler One/);
   });
   it("reads an error screen photo", async () => {
     process.env.OPENAI_API_KEY = "sk-test";

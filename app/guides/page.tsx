@@ -14,6 +14,7 @@ export default function GuidesPage() {
   const hits = g && q.trim().length > 1 ? searchGuides(g, q, 15) : [];
   const tiles = [
     { href: "/guides/fault", icon: "📷", label: "Photo fault finder", sub: g ? `${g.faults.length} codes saved` : "" },
+    { href: "/guides/models", icon: "📘", label: "Models & manuals", sub: g ? `${g.models.length} models we buy` : "" },
     { href: "/guides/stop-work", icon: "⛔", label: "Stop-work guides", sub: g ? `${g.trees.length + g.guides.filter((x) => x.kind === "stop-work").length} guides` : "" },
     { href: "/guides/commissioning", icon: "⚙️", label: "Commissioning", sub: g ? `${g.guides.filter((x) => x.kind === "commissioning").length} brands` : "" },
     { href: "/guides/support", icon: "📞", label: "Brand support", sub: g ? `${g.support.length} brands` : "" },
@@ -23,6 +24,7 @@ export default function GuidesPage() {
     if (type === "fault") return `/guides/fault?f=${id}`;
     if (type === "tree") return `/guides/stop-work?t=${encodeURIComponent(id)}`;
     if (type === "support") return "/guides/support";
+    if (type === "model") return `/guides/models?m=${id}`;
     return id.startsWith("commissioning") ? `/guides/commissioning?g=${encodeURIComponent(id)}` : `/guides/stop-work?g=${encodeURIComponent(id)}`;
   };
   return (

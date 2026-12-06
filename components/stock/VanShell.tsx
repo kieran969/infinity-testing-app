@@ -15,22 +15,35 @@ export function VanShell({ title, back = "/stock", children }: { title: string; 
         {offline && <p className="mb-3 border-2 border-amber-500 bg-amber-50 p-2 text-sm font-bold" data-testid="stock-offline">No signal: showing your van as last loaded. Anything you save waits on the phone and sends when you're back online.</p>}
         {queued > 0 && <p className="mb-3 border-2 border-ink bg-sun/30 p-2 text-sm" data-testid="stock-queued">{queued} stock update(s) waiting to send.</p>}
         {error && <p className="border-2 border-danger bg-red-50 text-danger font-bold p-3">{error}</p>}
-        {data?.admin && data.vans.length > 0 && (
+        {data?.admin && data.van && data.vans.length > 0 && (
           <label className="block mb-3 text-sm font-bold">
-            Van (office view)
-            <select className="mt-1 w-full border-2 border-ink p-2 bg-white" value={data.van?.id || ""} onChange={(e) => setChoice(e.target.value)} data-testid="van-picker">
-              {!data.van && <option value="">Pick a van…</option>}
+            {data.ownVan?.id === data.van.id ? "Your vehicle (office can view others)" : "Viewing (office)"}
+            <select className="mt-1 w-full border-2 border-ink p-2 bg-white" value={data.van.id} onChange={(e) => setChoice(e.target.value)} data-testid="van-picker">
               {data.vans.map((v) => (
-                <option key={v.id} value={v.id}>{v.name}</option>
+                <option key={v.id} value={v.id}>{v.name}{v.staffName ? ` · ${v.staffName}` : ""}</option>
               ))}
             </select>
           </label>
         )}
         {data && !data.van && (
-          <div className="border-2 border-ink bg-white p-4">
-            <p className="font-bold">No van is assigned to you yet.</p>
-            <p className="text-sm mt-1">Ask the office to assign your van in Office → Stock → Vans.</p>
-            {data.admin && <Link href="/admin/stock/vans" className="mt-3 tap grid place-items-center bg-sun font-bold">Set up vans</Link>}
+          <div data-testid="no-vehicle">
+            <div className="border-2 border-ink bg-white p-4">
+              <p className="font-bold">No vehicle assigned</p>
+              <p className="text-sm mt-1">{data.admin ? "You don't drive one of the vans, so there's nothing to count or mark off here. You can still look at any van or the workshop:" : "Van counts and used stock are for the van drivers. If you've been given a van, ask the office to assign it to you."}</p>
+            </div>
+            {data.admin && (
+              <ul className="mt-3 space-y-2" data-testid="view-locations">
+                {data.vans.map((v) => (
+                  <li key={v.id}>
+                    <button type="button" onClick={() => setChoice(v.id)} className="w-full text-left border-2 border-ink bg-white p-3">
+                      <b>{v.kind === "workshop" ? "🏭 " : "🚐 "}{v.name}</b>
+                      {v.staffName && <span className="text-sm text-muted"> · {v.staffName}</span>}
+                    </button>
+                  </li>
+                ))}
+                <li><Link href="/admin/stock/vans" className="block text-center underline font-bold mt-1">Assign vehicles to drivers (Office → Stock → Vans)</Link></li>
+              </ul>
+            )}
           </div>
         )}
         {!data && !error && <p>Loading…</p>}
