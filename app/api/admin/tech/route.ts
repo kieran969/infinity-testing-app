@@ -5,7 +5,7 @@ import { techAdminGet, techAdminPost } from "@/lib/tech/api";
 export async function GET(request: Request) {
   return withAdmin(request, async () => {
     const q = new URL(request.url).searchParams;
-    return Response.json(await techAdminGet(q.get("op") || "overview", q), { headers: { "Cache-Control": "no-store" } });
+    return Response.json(await techAdminGet(q.get("op") || "overview", q, new URL(request.url).origin), { headers: { "Cache-Control": "no-store" } });
   });
 }
 

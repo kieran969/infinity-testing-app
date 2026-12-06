@@ -1,9 +1,9 @@
 import { accounts } from "@/lib/accounts";
-import { readEnv } from "@/lib/env";
 import { serviceMode } from "@/lib/mode";
 import { sm8 } from "@/lib/servicem8/client";
 import { MOCK_JOBS } from "@/lib/servicem8/mock-data";
 import { mentionHandle } from "./ids";
+import { smsToken } from "./oauth";
 
 /**
  * The ServiceM8 calls behind the tech tools. Every create uses a fixed record uuid (see ids.ts) and looks the record up
@@ -249,21 +249,35 @@ export const mockSmsLog = () => mockSms;
 
 /**
  * Send through ServiceM8's own SMS (Messaging API, POST /platform_service_sms with regardingJobUUID so it lands in the job diary).
- * ServiceM8 only allows this for an OAuth Public Application with the publish_sms scope; an API key can't send. Without
- * SERVICEM8_ACCESS_TOKEN (OAuth, publish_sms) this is a dry run: nothing is sent.
+ * ServiceM8 only allows this for an OAuth Public Application with the publish_sms scope; the API key can't send. So this uses
+ * the office-connected OAuth token (see oauth.ts) and ONLY here; everything else stays on the API key. With no token it's a dry run.
  */
 export async function sendSm8Sms(to: string, message: string, jobUuid: string): Promise<SmsSend> {
   if (serviceMode() === "mock") {
     mockSms.push({ to, message, jobUuid });
     return { sent: true, dryRun: false };
   }
-  const token = readEnv("SERVICEM8_ACCESS_TOKEN");
-  if (!token) return { sent: false, dryRun: true, reason: "ServiceM8 only lets an OAuth app with the publish_sms permission send SMS. The app is on an API key, so nothing was sent." };
-  const res = await fetch("https://api.servicem8.com/platform_service_sms", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ to, message, regardingJobUUID: jobUuid }),
-  });
+  let token = await smsToken();
+  if (!token) return { sent: false, dryRun: true, reason: "ServiceM8 isn't connected for texts yet (office: Tech tools → Connect ServiceM8). Nothing was sent." };
+  const call = (t: string) =>
+    fetch("https://api.servicem8.com/platform_service_sms", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${t}`, "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ to, message, regardingJobUUID: jobUuid }),
+    });
+  let res: Response;
+  try {
+    res = await call(token);
+    if (res.status === 401) {
+      token = await smsToken(true);
+      if (!token) return { sent: false, dryRun: true, reason: "The ServiceM8 text connection expired. Ask the office to reconnect it (Tech tools). Nothing was sent." };
+      res = await call(token);
+    }
+  } catch {
+    throw Object.assign(new Error("No answer from ServiceM8, so the text may or may not have gone. Check the job diary in ServiceM8 before trying again."), { status: 502 });
+  }
+  if (res.status === 429) throw Object.assign(new Error("ServiceM8's text limit was reached. Try again later or call the customer."), { status: 503 });
+  if (res.status === 401 || res.status === 403) return { sent: false, dryRun: true, reason: "ServiceM8 refused the text permission. Ask the office to reconnect ServiceM8 for texts. Nothing was sent.", status: res.status };
   if (!res.ok) throw sm8Error("SMS send", res.status, (await res.text().catch(() => "")).slice(0, 160));
   return { sent: true, dryRun: false, status: res.status };
 }
