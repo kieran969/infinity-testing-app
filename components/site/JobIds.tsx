@@ -89,6 +89,11 @@ export function ExportLimitCard({ brief, officePhone, compact }: { brief: Brief;
           <p className="text-[11px] mt-1">From {p.source}</p>
         </>
       )}
+      {!!p.notes?.length && (
+        <div className="mt-2 border-2 border-ink bg-white p-2 text-sm" data-testid="prelim-note">
+          {p.notes.map((m) => <p key={m}>ℹ {m}</p>)}
+        </div>
+      )}
       {p.mismatches.length > 0 && (
         <div className="mt-2 bg-danger text-white p-2 text-sm font-bold" data-testid="prelim-mismatch">
           ⚠ Installed system doesn't match the approval:

@@ -36,14 +36,17 @@ export type PrelimInfo = {
   inverterKw: number | null;
   pvKw: number | null;
   batteryKwh: number | null;
+  batteryModules?: number | null;
   phases: string | null;
   ref: string | null;
   date: string | null;
   expires: string | null;
   conditions: string[];
   quotes: string[];
-  installed: { inverterKw: number | null; batteryKwh: number | null; source: string };
+  installed: { inverterKw: number | null; batteryKwh: number | null; source: string; pvKw?: number | null; batteryUsableKwh?: number | null; batteryHow?: string; batteryUnsure?: boolean; batteryModules?: number | null };
   mismatches: string[];
+  /** Neutral "check on site" notes (e.g. battery module count unknown). */
+  notes?: string[];
 };
 export type IdValue = { value: string; source: string; excerpt: string };
 export type SiteIdsInfo = {
@@ -111,10 +114,12 @@ export function parsePrelim(text: string) {
   const inv = grab(/total inverter (?:kva|capacity)\s*:?\s*(\d+(?:[.,]\d+)?)/i) || grab(/(?:inverter|generat(?:ing|ion)|system|approved|EG)\s*(?:nameplate\s*)?(?:capacity|rating|size)[^\d\n]{0,25}?(\d+(?:[.,]\d+)?)\s*(?:kw|kva)\b/i);
   const pv = grab(/energy source:?\s*pv\s*kw\s*:?\s*(\d+(?:[.,]\d+)?)/i);
   let batteryKwh: number | null = null;
+  let batteryModules: number | null = 0;
   for (const l of lines) {
     const m = l.match(/(\d+(?:[.,]\d+)?)\s*kwh\b(?:\s*:\s*quantity\s*(\d+))?/i);
     if (m && /batter|storage|bess|\bbat\b|external/i.test(l + (lines[lines.indexOf(l) - 1] || ""))) {
       batteryKwh = Math.round((batteryKwh || 0) * 1000 + kw(m[1]) * (m[2] ? Number(m[2]) : 1) * 1000) / 1000;
+      batteryModules = m[2] && batteryModules != null ? batteryModules + Number(m[2]) : null;
       if (!quotes.includes(l)) quotes.push(l.slice(0, 200));
     }
   }
@@ -145,6 +150,8 @@ export function parsePrelim(text: string) {
     inverterKw: inv ? kw(inv[1]) : null,
     pvKw: pv ? kw(pv[1]) : null,
     batteryKwh,
+    /** Battery module count on the approval ("… : 4.500kWh : Quantity 6"), when every battery line states one. */
+    batteryModules: batteryKwh != null && batteryModules ? batteryModules : null,
     phases: ph ? (/^(single|1)$/i.test(ph[1]) ? "Single phase" : "Three phase") : null,
     ref: ref ? ref[1].toUpperCase() : null,
     date: dt ? dt[1] : null,
@@ -155,22 +162,133 @@ export function parsePrelim(text: string) {
 }
 
 /** Installed capacity from the Signed Proposal / description, to compare with the approval. */
-export function installedCapacity(srcs: Src[]): PrelimInfo["installed"] {
-  for (const s of srcs) {
-    const inv = s.text.match(/inverter[^\n]{0,80}?(\d+(?:\.\d+)?)\s*kw\b/i);
-    const bat = s.text.match(/battery[^\n]{0,80}?(\d+(?:\.\d+)?)\s*kwh\b/i);
-    if (inv || bat) return { inverterKw: inv ? Number(inv[1]) : null, batteryKwh: bat ? Number(bat[1]) : null, source: s.source };
-  }
-  return { inverterKw: null, batteryKwh: null, source: "" };
+type Installed = PrelimInfo["installed"];
+const N = "(\\d+(?:[.,]\\d+)?)";
+const n = (x: string) => Number(String(x).replace(",", "."));
+const r2 = (x: number) => Math.round(x * 100) / 100;
+/** A quantity at the start of a line or after a colon: "4 × …", "4 x …", "Qty 4". */
+const QTY_X = /(?:^|[:\s])(\d{1,2})\s*[×xX*]\s+(?=\S)/;
+
+/** Lines with the previous line's heading kept, so "Battery storage\n4 × MODEL · 5.12kWh" stays together. */
+function ctxLines(text: string): { line: string; prev: string }[] {
+  const ls = text.split(/\n/).map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  return ls.map((line, i) => ({ line, prev: ls[i - 1] || "" }));
 }
 
-export function mismatches(p: Pick<PrelimInfo, "inverterKw" | "batteryKwh">, inst: PrelimInfo["installed"]): string[] {
-  const out: string[] = [];
-  if (p.inverterKw != null && inst.inverterKw != null && Math.abs(p.inverterKw - inst.inverterKw) > 0.05)
-    out.push(`Inverter: approval says ${p.inverterKw} kW but the ${inst.source} says ${inst.inverterKw} kW.`);
-  if (p.batteryKwh != null && inst.batteryKwh != null && Math.abs(p.batteryKwh - inst.batteryKwh) > 0.15)
-    out.push(`Battery: approval says ${p.batteryKwh} kWh but the ${inst.source} says ${inst.batteryKwh} kWh.`);
+/**
+ * Total battery size. Proposals list modules ("4 × BRAND MODEL · 5.12kWh", "Battery module qty: 4", "Qty 4", "4 modules"),
+ * sometimes a stated total ("Battery size 20.48 kWh (20.04 kWh usable)", "with 20.48kWh battery storage").
+ * Returns unsure=true when a per-module size is found but not how many modules.
+ */
+export function batteryTotal(text: string): { kwh: number | null; usable: number | null; how: string; unsure: boolean; modules?: number | null } {
+  const r = batteryTotalInner(text);
+  if (r.kwh == null || r.modules != null) return r;
+  // module count for the comparison ("4 × MODEL · 5.12kWh" under a Battery heading, or "module qty: 4")
+  const l = ctxLines(text).find((x) => (/batter|storage/i.test(x.line) || /batter|storage/i.test(x.prev)) && new RegExp(`${N}\\s*kwh`, "i").test(x.line) && QTY_X.test(x.line));
+  const q = l?.line.match(QTY_X) || text.match(/(?:battery\s*)?module\s*(?:qty|quantity|count)\s*[:=-]?\s*(\d{1,2})\b/i);
+  return { ...r, modules: q ? Number(q[1]) : null };
+}
+
+function batteryTotalInner(text: string): { kwh: number | null; usable: number | null; how: string; unsure: boolean; modules?: number | null } {
+  const flat = text.replace(/\s+/g, " ");
+  // 1. A total stated directly.
+  const tot =
+    flat.match(new RegExp(`battery (?:size|capacity|storage)[^\\d]{0,40}?${N}\\s*kwh(?:\\s*\\(${N}\\s*kwh\\s*usable\\))?`, "i")) ||
+    flat.match(new RegExp(`${N}\\s*kwh\\s*\\(${N}\\s*kwh\\s*usable\\)`, "i")) ||
+    flat.match(new RegExp(`(?:with|total(?: of)?)\\s*${N}\\s*kwh\\s*(?:of\\s*)?(?:battery|storage)`, "i")) ||
+    flat.match(new RegExp(`total (?:battery|storage)[^\\d]{0,30}${N}\\s*kwh`, "i"));
+  if (tot) return { kwh: n(tot[1]), usable: tot[2] ? n(tot[2]) : null, how: "total stated", unsure: false };
+  const lines = ctxLines(text);
+  const isBat = (l: { line: string; prev: string }) => /batter|storage|\bbms\b/i.test(l.line) || (/batter|storage/i.test(l.prev) && !/inverter|panel|solar/i.test(l.line));
+  const batLines = lines.filter(isBat).filter((l) => new RegExp(`${N}\\s*kwh`, "i").test(l.line));
+  // 2. Quantity × module on the same line.
+  for (const l of batLines) {
+    const q = l.line.match(QTY_X);
+    const m = l.line.match(new RegExp(`${N}\\s*kwh`, "i"));
+    if (q && m) return { kwh: r2(Number(q[1]) * n(m[1])), usable: null, how: `${q[1]} × ${n(m[1])} kWh`, unsure: false, modules: Number(q[1]) };
+  }
+  // 3. Module size + a separate module count.
+  const qty =
+    flat.match(/(?:battery\s*)?module\s*(?:qty|quantity|count)\s*[:=-]?\s*(\d{1,2})\b/i) ||
+    flat.match(/\b(?:qty|quantity)\s*[:=-]?\s*(\d{1,2})\s*(?:x\s*)?(?:battery|modules?)\b/i) ||
+    flat.match(/\b(\d{1,2})\s*(?:x\s*)?(?:battery\s*)?modules?\b/i) ||
+    flat.match(/batter[^\n]{0,80}?:\s*quantity\s*(\d{1,2})\b/i);
+  const first = batLines[0];
+  const mod = first?.line.match(new RegExp(`${N}\\s*kwh`, "i"));
+  if (mod && qty) return { kwh: r2(Number(qty[1]) * n(mod[1])), usable: null, how: `${qty[1]} × ${n(mod[1])} kWh`, unsure: false, modules: Number(qty[1]) };
+  if (!mod) return { kwh: null, usable: null, how: "", unsure: false };
+  // 4. One size, no count: a plain "Battery: 13.5 kWh" is a total; a module / stack / tower model is not.
+  if (/module|per\b|each|stack|tower|\bhv\b|×|\bx\b/i.test(first.line) || /module|stack|tower/i.test(first.prev)) return { kwh: n(mod[1]), usable: null, how: "module size only", unsure: true };
+  return { kwh: n(mod[1]), usable: null, how: "stated", unsure: false };
+}
+
+/** Solar array: "17 × 440W" panels, or "7.48 kW DC / solar / PV". */
+export function pvTotal(text: string): number | null {
+  const m = text.match(/(?:^|[:\s])(\d{1,3})\s*[×xX*]\s*(\d{3})\s*w\b/im) || text.match(/(?:^|[:\s])(\d{1,3})\s*[×xX*]\s+[^\n]{0,60}?\b(\d{3})\s*w\b/im);
+  if (m) return r2((Number(m[1]) * Number(m[2])) / 1000);
+  const k = text.match(new RegExp(`${N}\\s*kw\\s*(?:dc|\\(stc\\)|solar|pv)\\b`, "i"));
+  return k ? n(k[1]) : null;
+}
+
+/** Inverter: "1 × BRAND MODEL · 10000W" under an Inverter heading, "Inverter … 10 kW", "10KW … Inverter". */
+export function inverterTotal(text: string): number | null {
+  for (const l of ctxLines(text)) {
+    if (!/inverter/i.test(l.line) && !/^inverter/i.test(l.prev)) continue;
+    const w = l.line.match(/(?:^|[:\s])(\d{1,2})\s*[×xX*]\s+[^\n]*?\b(\d{4,5})\s*w\b/i);
+    if (w) return r2((Number(w[1]) * Number(w[2])) / 1000);
+    const q = l.line.match(QTY_X);
+    const k = l.line.match(new RegExp(`inverter[^\\n]{0,80}?${N}\\s*kw\\b`, "i")) || l.line.match(new RegExp(`${N}\\s*kw\\b[^\\n]{0,30}inverter`, "i"));
+    if (k) return r2((q && /^\s*\d/.test(l.line) ? Number(q[1]) : 1) * n(k[1]));
+  }
+  return null;
+}
+
+export function installedCapacity(srcs: Src[]): Installed {
+  const out: Installed = { inverterKw: null, batteryKwh: null, source: "", pvKw: null, batteryUsableKwh: null, batteryHow: "", batteryUnsure: false };
+  let unsureFrom = "";
+  for (const s of srcs) {
+    if (!s?.text) continue;
+    const b = batteryTotal(s.text);
+    const inv = inverterTotal(s.text);
+    const pv = pvTotal(s.text);
+    if (out.batteryKwh == null && b.kwh != null && !b.unsure) {
+      Object.assign(out, { batteryKwh: b.kwh, batteryUsableKwh: b.usable, batteryHow: b.how, batteryModules: b.modules ?? null });
+      out.source ||= s.source;
+    } else if (b.unsure && !unsureFrom) unsureFrom = s.source;
+    if (out.inverterKw == null && inv != null) {
+      out.inverterKw = inv;
+      out.source ||= s.source;
+    }
+    if (out.pvKw == null && pv != null) out.pvKw = pv;
+  }
+  if (out.batteryKwh == null && unsureFrom) Object.assign(out, { batteryUnsure: true, source: out.source || unsureFrom });
   return out;
+}
+
+/** Only flag when what's going in is BIGGER than approved, beyond a tolerance (nominal vs usable, rounding). */
+export function mismatches(p: Pick<PrelimInfo, "inverterKw" | "batteryKwh"> & { pvKw?: number | null; batteryModules?: number | null }, inst: Installed): string[] {
+  const out: string[] = [];
+  if (p.inverterKw != null && inst.inverterKw != null && inst.inverterKw > p.inverterKw + 0.05)
+    out.push(`Inverter: approval says ${p.inverterKw} kW but the ${inst.source} says ${inst.inverterKw} kW.`);
+  if (p.batteryKwh != null && inst.batteryKwh != null) {
+    const check = inst.batteryUsableKwh ?? inst.batteryKwh;
+    // Same number of modules as approved (or fewer) = same battery; the approval often lists usable, the proposal nominal.
+    const sameModules = p.batteryModules != null && inst.batteryModules != null && inst.batteryModules <= p.batteryModules;
+    if (sameModules) {
+      /* ok */
+    } else if (check > p.batteryKwh + Math.max(1, p.batteryKwh * 0.1) && p.batteryModules != null && inst.batteryModules != null && p.batteryModules > 1)
+      out.push(`Battery: approval is for ${p.batteryModules} battery modules (${p.batteryKwh} kWh) but the ${inst.source} has ${inst.batteryModules} (${inst.batteryKwh} kWh).`);
+    else if (check > p.batteryKwh + Math.max(1, p.batteryKwh * 0.1))
+      out.push(`Battery: approval says ${p.batteryKwh} kWh but the ${inst.source} says ${inst.batteryHow && inst.batteryHow.includes("×") ? `${inst.batteryHow} = ` : ""}${inst.batteryKwh} kWh${inst.batteryUsableKwh != null ? ` (${inst.batteryUsableKwh} kWh usable)` : ""}.`);
+  }
+  if (p.pvKw != null && inst.pvKw != null && inst.pvKw > p.pvKw + Math.max(0.5, p.pvKw * 0.1))
+    out.push(`Solar: approval says ${p.pvKw} kW of panels but the ${inst.source || "proposal"} says ${inst.pvKw} kW.`);
+  return out;
+}
+
+/** Neutral notes (not a mismatch): things to check on site. */
+export function installedNotes(p: Pick<PrelimInfo, "batteryKwh">, inst: Installed): string[] {
+  return inst.batteryUnsure && p.batteryKwh != null ? [`Check the battery size on site: the ${inst.source} lists a module size but not how many modules (approval: ${p.batteryKwh} kWh).`] : [];
 }
 
 /** Pick the approval from the sources (approval documents first, then notes and the description). */
@@ -184,7 +302,7 @@ export function findPrelim(docs: (Src & { kind: DocRead["kind"]; fileKind?: Prel
   for (const c of cands) {
     const p = parsePrelim(c.text);
     if (p.exportKw == null && !p.zeroExport && !p.ref && p.inverterKw == null && !c.unread && c !== cands[cands.length - 1]) continue;
-    return { found: true, source: c.source, attachmentId: c.attachmentId, fileKind: c.fileKind, unread: c.unread || undefined, ...p, installed, mismatches: mismatches(p, installed) };
+    return { found: true, source: c.source, attachmentId: c.attachmentId, fileKind: c.fileKind, unread: c.unread || undefined, ...p, installed, mismatches: mismatches(p, installed), notes: installedNotes(p, installed) };
   }
   return null;
 }
