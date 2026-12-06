@@ -53,6 +53,40 @@ export class TechCore {
     return next;
   }
 
+  /** Small key/value store for the ServiceM8 text (OAuth) connection: encrypted tokens, CSRF states, status. Never holds plain secrets. */
+  kvGet(key: string): string | null {
+    const r = this.sql.all(`SELECT value FROM tech_settings WHERE key=?`, `kv:${key}`)[0];
+    return r ? str(r.value) : null;
+  }
+  kvSet(key: string, value: string): void {
+    this.sql.run(`INSERT OR REPLACE INTO tech_settings (key, value) VALUES (?, ?)`, `kv:${key}`, value);
+  }
+  kvDel(key: string): void {
+    this.sql.run(`DELETE FROM tech_settings WHERE key=?`, `kv:${key}`);
+  }
+  /** One-time CSRF state for the OAuth round trip: valid 10 minutes, single use. */
+  oauthStateNew(nonce: string, data: string): void {
+    for (const r of this.sql.all(`SELECT key, value FROM tech_settings WHERE key LIKE 'kv:oauth_state:%'`)) {
+      try {
+        if (Date.parse(String((JSON.parse(str(r.value)) as { at: string }).at)) < this.clock().getTime() - 10 * 60_000) this.sql.run(`DELETE FROM tech_settings WHERE key=?`, str(r.key));
+      } catch {
+        this.sql.run(`DELETE FROM tech_settings WHERE key=?`, str(r.key));
+      }
+    }
+    this.kvSet(`oauth_state:${nonce}`, JSON.stringify({ at: this.now(), data }));
+  }
+  oauthStateTake(nonce: string): string | null {
+    const raw = this.kvGet(`oauth_state:${nonce}`);
+    if (!raw) return null;
+    this.kvDel(`oauth_state:${nonce}`);
+    try {
+      const v = JSON.parse(raw) as { at: string; data: string };
+      return Date.parse(v.at) >= this.clock().getTime() - 10 * 60_000 ? v.data : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** The stored result of an earlier try of the same action, if any. */
   getResult(clientId: string): Record<string, unknown> | null {
     const r = this.sql.all(`SELECT result FROM tech_results WHERE client_id=?`, clientId)[0];

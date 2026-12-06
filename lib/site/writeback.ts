@@ -7,7 +7,7 @@ import type { WritebackMode, WritebackResult } from "./types";
  * The ONE place variations, layout approvals and stuck threads write to ServiceM8 (note, attachments, line items).
  * - mock mode (no ServiceM8 credential, tests/local): the existing mock writers record what would be sent.
  * - live credential + Office setting "live write-back" OFF (the default): dry run, nothing is sent, the plan is logged.
- * - live + setting ON: real writes, and only to the listed test job numbers when any are listed.
+ * - live + setting ON: real writes to the listed job numbers ("*" = every job). Writes only ever happen when a tech or the office acts on a job.
  */
 export type WritebackInput = {
   jobUuid: string;
@@ -21,8 +21,8 @@ export async function writebackMode(jobNumber: string): Promise<WritebackMode> {
   if (serviceMode() === "mock") return "mock";
   const s = await site("getSettings");
   if (!s.liveWriteback) return "dry-run";
-  // Live writes only reach the test job(s) the office listed; no list = nothing goes live.
-  if (!s.liveJobs.includes(jobNumber.replace(/^#/, ""))) return "dry-run";
+  // Live writes reach the listed job numbers; "*" in the list means every job. No list = nothing goes live.
+  if (!s.liveJobs.includes("*") && !s.liveJobs.includes(jobNumber.replace(/^#/, ""))) return "dry-run";
   return "live";
 }
 

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { stampServiceWorkerCache } from "../scripts/stamp-sw.mjs";
 
-const source = 'const CACHE = "infinity-shell-v29";\n';
+const source = 'const CACHE = "infinity-shell-v30";\n';
 
 describe("service worker cache stamp", () => {
-  it("keeps the live v29 name when no build version is available", () => {
+  it("keeps the live v30 name when no build version is available", () => {
     expect(stampServiceWorkerCache(source, "")).toBe(source);
     expect(stampServiceWorkerCache(source, "   ")).toBe(source);
   });

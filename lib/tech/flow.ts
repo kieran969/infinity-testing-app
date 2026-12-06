@@ -1,6 +1,5 @@
 import { accountById, accounts, type Account } from "@/lib/accounts";
 import type { Session } from "@/lib/auth";
-import { readEnv } from "@/lib/env";
 import { serviceMode } from "@/lib/mode";
 import { renderSignoff } from "@/lib/pdf/signoff";
 import { notifyAdmins, notifyStaff } from "@/lib/push/notify";
@@ -8,6 +7,7 @@ import type { UsageLine } from "@/lib/stock/core";
 import { st } from "@/lib/stock/store";
 import { ValidationError } from "@/lib/timesheets/types";
 import { cleanClientId, fromSm8Time, recordUuid, sm8Time } from "./ids";
+import { smsReady } from "./oauth";
 import { auMobile, ETA_CHOICES, maskMobile, onMyWayText, smsBlocked } from "./phone";
 import { catalogue, createRecord, getRecord, jobActivities, jobContactMobile, jobMaterials, mentionStaff, openRecordedActivities, sendSm8Sms, smsSetup, updateRecord, uploadFile } from "./sm8";
 import { tech } from "./store";
@@ -417,7 +417,7 @@ export async function jobState(session: Session, jobUuid: string, actAs?: unknow
     job: { uuid: jobUuid, jobNumber, status: asText(job.status), workDone: asText(job.work_done_description), lat: Number(job.lat) || null, lng: Number(job.lng) || null, address: asText(job.job_address) },
     open: open.map((c) => ({ activityUuid: c.activityUuid, clientId: c.clientId, jobUuid: c.jobUuid, jobNumber: c.jobNumber, startAt: c.startAt, fromServiceM8: c.clientId.startsWith("sm8:") })),
     elsewhere,
-    sms: { canSend: !!readEnv("SERVICEM8_ACCESS_TOKEN") || serviceMode() === "mock" },
+    sms: { canSend: await smsReady().catch(() => false) },
     history: mineHere.map((c) => ({ startAt: c.startAt, endAt: c.endAt, closedBy: c.closedBy })),
     materials: materials.map((m) => ({ name: m.name, qty: m.qty })),
   };
@@ -479,9 +479,9 @@ export async function onMyWayPreview(session: Session, b: Rec): Promise<Rec> {
   const blocked = smsBlocked(to);
   const setup = await smsSetup();
   const { text, template } = onMyWayText({ first: contact?.first || "", tech: ctx.actor.name, vendor: setup.vendor, eta, templates: setup.templates });
-  const canSend = !!readEnv("SERVICEM8_ACCESS_TOKEN") || ctx.mode === "mock";
+  const canSend = await smsReady().catch(() => false);
   const recent = (await tech("listLog", { jobUuid: ctx.jobUuid, limit: 30 })).find((l) => l.kind === "onmyway" && l.ok && l.detail.startsWith("sms:sent") && Date.now() - Date.parse(l.at) < 30 * 60_000);
-  return { jobNumber: ctx.jobNumber, eta, to: to ? maskMobile(to) : "", contactName: contact?.name || "", message: text, template, chars: text.length, blocked, dryRun: !canSend, dryRunReason: canSend ? "" : "ServiceM8 only lets an OAuth app with the publish_sms permission send SMS. This app uses an API key, so this would be a dry run (nothing sent).", sentRecently: recent ? recent.at : null };
+  return { jobNumber: ctx.jobNumber, eta, to: to ? maskMobile(to) : "", contactName: contact?.name || "", message: text, template, chars: text.length, blocked, dryRun: !canSend, dryRunReason: canSend ? "" : "ServiceM8 isn't connected for texts yet, so this is a dry run (nothing is sent). The office connects it in Tech tools.", sentRecently: recent ? recent.at : null };
 }
 
 /** Tech-confirmed on-my-way SMS via ServiceM8 (appears in the job diary). Only ever from an explicit confirm on the phone. */

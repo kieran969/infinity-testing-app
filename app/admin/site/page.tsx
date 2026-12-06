@@ -173,11 +173,11 @@ function Settings({ s, save }: { s: SiteSettings; save: (b: Record<string, unkno
       <div className={card}>
         <h2 className="font-bold">ServiceM8 write-back (variations, layout approvals, I'm stuck)</h2>
         <label className="flex gap-2 items-center mt-2"><input type="checkbox" className="h-5 w-5" checked={live} onChange={(e) => setLive(e.target.checked)} data-testid="set-live" /> Write to ServiceM8 for real</label>
-        <label className="block mt-2 text-sm">Only these job numbers (comma separated; blank = no job gets live writes)
-          <input className="w-full border-2 border-ink p-2 mt-1" value={jobs} onChange={(e) => setJobs(e.target.value)} placeholder="e.g. 10482" />
+        <label className="block mt-2 text-sm">Job numbers that get live writes (comma separated; * = every job; blank = none)
+          <input className="w-full border-2 border-ink p-2 mt-1" value={jobs} onChange={(e) => setJobs(e.target.value)} placeholder="* for every job, or e.g. 10482" />
         </label>
         <label className="flex gap-2 items-center mt-2 text-sm"><input type="checkbox" className="h-5 w-5" checked={lines} onChange={(e) => setLines(e.target.checked)} /> Add priced variation lines as job line items (as well as the note and signed PDF)</label>
-        <p className="text-xs text-muted mt-1">Leave off until a test job is picked. Leave and warranty jobs aren't affected by this switch.</p>
+        <p className="text-xs text-muted mt-1">Writes only happen when a tech or the office acts on a job (nothing is sent in bulk). Leave and warranty jobs aren't affected by this switch.</p>
       </div>
       <div className={card}>
         <h2 className="font-bold">Field settings</h2>

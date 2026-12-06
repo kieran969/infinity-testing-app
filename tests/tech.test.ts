@@ -275,21 +275,6 @@ describe("on my way SMS (ServiceM8 SMS)", () => {
     await expect(techPost(sam, "onmyway", { clientId: "omw-000006", jobUuid: JOB, eta: 20, message: "x" })).rejects.toThrow();
     expect(mockSmsLog()).toHaveLength(0);
   });
-  it("live without ServiceM8 OAuth (publish_sms) is a dry run that sends nothing", async () => {
-    const { sendSm8Sms } = await import("@/lib/tech/sm8");
-    process.env.SERVICEM8_API_KEY = "test-not-real";
-    const fetchSpy = vi.fn();
-    vi.stubGlobal("fetch", fetchSpy);
-    const r = await sendSm8Sms("+61491570156", "hi", JOB);
-    expect(r).toMatchObject({ sent: false, dryRun: true });
-    expect(fetchSpy).not.toHaveBeenCalled();
-    process.env.SERVICEM8_ACCESS_TOKEN = "oauth-test";
-    fetchSpy.mockResolvedValue(new Response("{}", { status: 200 }));
-    const r2 = await sendSm8Sms("+61491570156", "hi", JOB);
-    expect(r2.sent).toBe(true);
-    expect(fetchSpy.mock.calls[0][0]).toBe("https://api.servicem8.com/platform_service_sms");
-    expect(JSON.parse(fetchSpy.mock.calls[0][1].body)).toEqual({ to: "+61491570156", message: "hi", regardingJobUUID: JOB });
-  });
 });
 
 describe("outbox logic", () => {
