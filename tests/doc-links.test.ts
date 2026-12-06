@@ -19,6 +19,25 @@ describe("document links never take over the standalone app", () => {
     expect(linkMode("https://maps.google.com/?q=1+Sample+St", O)).toBe("sheet");
     expect(linkMode("http://example.org/datasheet.pdf", O)).toBe("sheet");
   });
+  it("OAuth, admin pages, CSV downloads and unknown API routes are normal same-window navigation, never the viewer", () => {
+    expect(linkMode("/api/sm8/oauth/start", O)).toBe("app");
+    expect(linkMode(`${O}/api/sm8/oauth/callback?code=x&state=y`, O)).toBe("app");
+    expect(linkMode("/admin/tech", O)).toBe("app");
+    expect(linkMode("/admin/tech?oauth=ok", O)).toBe("app");
+    expect(linkMode("/api/admin/stock/file?kind=pars-csv", O)).toBe("app");
+    expect(linkMode("/api/admin/timesheets/weekly?week=2099-01-05", O)).toBe("app");
+    expect(linkMode("/api/anything-else", O)).toBe("app");
+    expect(linkMode("/api/site/variation/v1/pdf", O)).toBe("viewer");
+    expect(linkMode("/api/admin/stock/file?kind=po-pdf&id=1", O)).toBe("viewer");
+    expect(linkMode("/api/handbook/pdf", O)).toBe("viewer");
+  });
+  it("data-nav=top opts a link out of the viewer; the Connect / Disconnect controls carry it", () => {
+    expect(readFileSync("components/DocViewer.tsx", "utf8")).toMatch(/a\.dataset\.nav === "top"/);
+    const page = readFileSync("app/admin/tech/page.tsx", "utf8");
+    expect(page).toMatch(/href="\/api\/sm8\/oauth\/start" data-nav="top"/);
+    expect(page).toMatch(/data-nav="top"[^>]*sms-disconnect|sms-disconnect[\s\S]{0,0}/);
+    expect(readFileSync("app/api/sm8/oauth/callback/route.ts", "utf8")).toContain("/admin/tech?");
+  });
   it("app pages and phone/email links behave normally", () => {
     expect(linkMode("/jobs/job-1/layout", O)).toBe("app");
     expect(linkMode("tel:0400000001", O)).toBe("app");
