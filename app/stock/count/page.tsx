@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { RemindButtons } from "@/components/stock/Remind";
 import { Stepper, VanShell } from "@/components/stock/VanShell";
 import { kvDel, kvGet, kvSet } from "@/lib/client/db";
 import { sendStock, type MyVan } from "@/lib/client/stock";
@@ -110,6 +111,12 @@ function Count({ d, reload }: { d: MyVan & { van: NonNullable<MyVan["van"]> }; r
                 </div>
                 <Stepper value={counts[p.itemId] ?? null} onChange={(v) => set(p.itemId, v)} step={p.unit === "m" ? 5 : 1} />
               </div>
+              {(counts[p.itemId] === 0 || (counts[p.itemId] != null && p.min > 0 && counts[p.itemId]! < p.min)) && (
+                <div className="border-2 border-t-0 border-ink bg-amber-50 p-2" data-testid="count-remind">
+                  <p className="text-xs mb-1">{counts[p.itemId] === 0 ? "None left" : "Under min"}: a restock reminder starts when you sign off. Or set one now:</p>
+                  <RemindButtons locationId={d.van.id} itemId={p.itemId} description={p.description} compact />
+                </div>
+              )}
             </li>
           );
         })}

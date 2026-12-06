@@ -1,10 +1,11 @@
 import { accountById } from "@/lib/accounts";
-import { notifyAdmins, notifyStaff, type NotifyResult } from "@/lib/push/notify";
+import { adminIds, notifyAdmins, notifyStaff, type NotifyResult } from "@/lib/push/notify";
 import { staffLeaveOn } from "@/lib/servicem8/client";
 import { ts } from "@/lib/timesheets/store";
 import { isWorkday, perthDay, publicHoliday, weekdayIndex } from "@/lib/timesheets/time";
 import { st } from "./store";
 import { pullUsage } from "./sm8";
+import type { RestockReminder } from "./types";
 
 /** Read-only ServiceM8 usage → pending van deductions. Never throws: a failure is reported as "skipped". */
 export async function syncUsage(now = new Date()): Promise<{ added: number; matched: number; unmatched: number; noVan: number; jobs: number; skipped: string }> {
@@ -83,4 +84,53 @@ export async function runMorningPickList(now = new Date(), opts: { force?: boole
   const body = pick.vans.map((v) => `${v.locationName}: ${v.lines.length}`).join(" · ") + (pick.workshopShort.length ? ` · Workshop low on ${pick.workshopShort.length} (order)` : "");
   const sent = await notifyAdmins({ title: `Restock pick list: ${lines} line(s)`, body, url: "/admin/stock#pick", tag: `pick-${day}` }, "stock-pick");
   return { day, skipped: "", lines, sent };
+}
+
+export type RestockRunResult = { day: string; skipped: string; sent: NotifyResult[]; pushes: { staffId: string; items: number; isNew: boolean; message?: { title: string; body: string; url: string; tag: string } }[] };
+
+/** One bundled push for a person's open restock reminders. */
+const shortName = (t: string, n: number) => {
+  const s = t.replace(/\s*\([^)]*\)/g, "").trim() || t;
+  return s.length <= n ? s : `${s.slice(0, n).replace(/\s+\S*$/, "")}…`;
+};
+
+export function restockMessage(list: RestockReminder[], isNew: boolean): { title: string; body: string; url: string; tag: string } {
+  const first = list.slice(0, 3).map((r) => `${shortName(r.description, 40)} (${r.locationName}, ${r.kind === "out" ? "ran out" : "low"})`);
+  const more = list.length > 3 ? ` +${list.length - 3} more` : "";
+  return {
+    title: list.length === 1 ? `Restock: ${shortName(list[0].description, 50)}` : `Restock: ${list.length} items still to restock`,
+    body: `${isNew ? "" : "Still open: "}${first.join("; ")}${more}. Tap to mark restocked or ordered.`,
+    url: "/stock/reminders",
+    tag: "restock-reminders",
+  };
+}
+
+/**
+ * Repeating restock push (hourly cron + right after a reminder is raised). Inside the office window (default every
+ * 2 hours, 7 am–5 pm Perth, Mon–Fri, not public holidays) each person gets ONE push listing their open reminders when
+ * something is new for them or the repeat interval has passed. Drivers on approved leave are skipped.
+ */
+export async function runRestockReminders(now = new Date(), opts: { dryRun?: boolean } = {}): Promise<RestockRunResult> {
+  const day = perthDay(now);
+  try {
+    const set = await st("getRestockSettings");
+    if (set.skipHolidays && publicHoliday(day)) return { day, skipped: `public holiday (${publicHoliday(day)})`, sent: [], pushes: [] };
+    const due = await st("dueRestockPushes", adminIds(), now);
+    if (!due.inWindow) return { day, skipped: due.why, sent: [], pushes: [] };
+    let pushes = due.pushes;
+    if (pushes.length) {
+      const leave = await ts("listLeave", { status: ["approved"], from: day, to: day }).catch(() => []);
+      pushes = pushes.filter((p) => !leave.some((l) => l.staffId === p.staffId));
+    }
+    const summary = pushes.map((p) => ({ staffId: p.staffId, items: p.reminders.length, isNew: p.isNew, message: restockMessage(p.reminders, p.isNew) }));
+    if (opts.dryRun) return { day, skipped: "", sent: [], pushes: summary };
+    const sent: NotifyResult[] = [];
+    for (const p of pushes) {
+      sent.push(...(await notifyStaff([p.staffId], restockMessage(p.reminders, p.isNew), "stock-restock")));
+      await st("markRestockPushed", p.staffId, p.reminders.map((r) => r.id), now.toISOString());
+    }
+    return { day, skipped: "", sent, pushes: summary };
+  } catch (e) {
+    return { day, skipped: `restock reminders failed: ${(e as Error).message}`, sent: [], pushes: [] };
+  }
 }

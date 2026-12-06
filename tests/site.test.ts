@@ -327,7 +327,7 @@ describe("site API", () => {
     await adminPOST(post(A, admin(), { op: "settings", noShowWaitMin: 20, exportLimitText: "Static 1.5 kW only." }));
     const r = await siteGET(new Request(`${S}?op=content`, { headers: tech() }));
     const d = await r.json();
-    expect(d.settings).toEqual({ noShowWaitMin: 20, exportLimitText: "Static 1.5 kW only." });
+    expect(d.settings).toEqual({ noShowWaitMin: 20, exportLimitText: "Static 1.5 kW only.", officePhone: "" });
     expect(JSON.stringify(d)).not.toContain("liveWriteback");
     expect((await sitePOST(post(S, tech(), { op: "fault-read", photo: { mime: "text/html", base64: "x" } }))).status).toBe(422);
   });

@@ -1,5 +1,5 @@
 import { createHash } from "crypto";
-import { rateLimit, runAssistant, type AssistantRequest } from "@/lib/assistant";
+import { isWholesalerQuestion, rateLimit, runAssistant, wholesalerResult, type AssistantRequest } from "@/lib/assistant";
 import { withSession } from "@/lib/http";
 import { loadBrandTable } from "@/lib/warranty/flow";
 
@@ -13,6 +13,8 @@ export async function POST(request: Request) {
     if (!body?.intent) {
       return Response.json({ error: "Say what you want checked." }, { status: 400 });
     }
+    const last = [...(body.messages || [])].reverse().find((t) => t.role !== "assistant")?.content || "";
+    if (body.intent === "chat" && isWholesalerQuestion(String(last))) return Response.json(wholesalerResult());
     try {
       await loadBrandTable();
       const result = await runAssistant({

@@ -57,3 +57,18 @@ export const VAN_CHECKLIST: { key: string; label: string }[] = [
   { key: "clean", label: "Van clean and tidy (shelves, floor, cab)" },
   { key: "lockable", label: "Van locks and shelving locks working" },
 ];
+
+/** "Last one used / ran out" or "Running low": an open reminder repeats (push) until someone restocks or orders it. */
+export type ReminderKind = "out" | "low";
+export type ReminderStatus = "open" | "ordered" | "restocked" | "cancelled";
+export type RestockReminder = {
+  id: string; locationId: string; locationName: string; locationKind: LocationKind; driverId: string | null;
+  itemId: string; description: string; unit: string; kind: ReminderKind; source: "manual" | "auto"; status: ReminderStatus;
+  createdAt: string; createdBy: string; note: string; qty: number | null; min: number; target: number; need: number;
+  pausedUntil: string | null; orderPo: string | null; resolvedAt: string | null; resolvedBy: string | null; resolvedQty: number | null;
+};
+/** Office settings for the repeating restock push (Perth time). office: null = every office user. */
+export type RestockSettings = {
+  enabled: boolean; intervalHours: number; startHour: number; endHour: number; days: number[]; skipHolidays: boolean;
+  notifyDriver: boolean; office: string[] | null; orderPauseDays: number;
+};

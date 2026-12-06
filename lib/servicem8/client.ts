@@ -40,7 +40,14 @@ export function mapJob(raw: Record<string, unknown>, companyName = ""): JobRecor
     purchaseOrder: asText(raw.purchase_order_number).trim() || undefined,
     badges: parseBadges(raw.badges),
     categoryUuid: asText(raw.category_uuid) || undefined,
+    ...customFields(raw),
   };
+}
+
+function customFields(raw: Record<string, unknown>): { customFields?: Record<string, string> } {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) if (/^customfield|nmi|meter/i.test(k) && v != null && String(v).trim() && typeof v !== "object") out[k] = String(v).slice(0, 120);
+  return Object.keys(out).length ? { customFields: out } : {};
 }
 
 /** job.json `badges` is a JSON array string of badge uuids ("" or "[]" when none). */

@@ -99,12 +99,18 @@ export type SiteSettings = {
   noShowWaitMin: number;
   /** Office wording for the export limit (commissioning guides, job brief, fault-finding AI). */
   exportLimitText: string;
+  /** Office phone for tap-to-call on the brief ("no prelim approval" warning). Set by the office; never in the repo. */
+  officePhone: string;
 };
 
 /** Settings every installer sees (no write-back details). */
-export type FieldSettings = Pick<SiteSettings, "noShowWaitMin" | "exportLimitText">;
+export type FieldSettings = Pick<SiteSettings, "noShowWaitMin" | "exportLimitText" | "officePhone">;
 
 export const DEFAULT_EXPORT_TEXT =
   "Without emergency solar management (CSIP-AUS), set a static (soft) export limit of 1.5 kW with a 1.5 kW failsafe. With emergency solar management active: up to 5 kW (large LV) or 3 kW (small LV shared network, or per unit on a shared connection point). Always match the Western Power approval, and don't tell the customer they can export more than 1.5 kW until Western Power issues the Authority to Operate.";
 
 export const LAYOUT_REASONS = ["Shading", "Vents / penetrations", "Roof condition", "Not enough space", "Other"] as const;
+
+/** Fixed export default when a job has no Western Power / Synergy preliminary approval. */
+export const DEFAULT_EXPORT_KW = 1.5;
+export const NO_PRELIM_TEXT = "No prelim approval found on this job. Don't set export above the 1.5 kW fixed default; check with the office before commissioning.";

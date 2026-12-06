@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Header } from "@/components/Header";
+import { ExportLimitCard, SiteIdsCard } from "@/components/site/JobIds";
 import type { Brief, BriefAttachment } from "@/lib/site/brief";
 
 /** Full job brief from ServiceM8 (read-only), phone-first, cached for no-signal sites. */
@@ -14,6 +15,7 @@ export default function BriefPage() {
   const [error, setError] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [exportPolicy, setExportPolicy] = useState("");
+  const [officePhone, setOfficePhone] = useState("");
 
   useEffect(() => {
     fetch(`/api/site?op=brief&job=${encodeURIComponent(id)}`)
@@ -24,6 +26,7 @@ export default function BriefPage() {
         if (!r.ok) return setError(d.error || "Could not load the brief.");
         setBrief(d.brief);
         if (d.exportPolicy) setExportPolicy(d.exportPolicy);
+        if (d.officePhone) setOfficePhone(d.officePhone);
       })
       .catch(() => setError("No signal, and this job wasn't saved for offline. Open Offline mode next time you have signal."));
   }, [id]);
@@ -62,6 +65,11 @@ export default function BriefPage() {
       <Header back={`/jobs/${id}`} title={`BRIEF ${j.jobNumber}`} />
       <main className="px-4 py-4 max-w-lg mx-auto pb-24">
         {offline && <p className="mb-3 bg-danger text-white text-sm font-bold p-2" data-testid="brief-offline">Offline copy saved {new Date(brief.fetchedAt).toLocaleString("en-AU", { timeZone: "Australia/Perth" })}</p>}
+        <div className="mb-4 space-y-2" data-testid="brief-top">
+          {brief.exportForJob && <ExportLimitCard brief={brief} officePhone={officePhone} />}
+          {brief.siteIds && <SiteIdsCard brief={brief} />}
+          <Link href={`/guides/commissioning?job=${encodeURIComponent(j.uuid)}`} className="tap grid place-items-center border-2 border-ink bg-white font-bold" data-testid="brief-commissioning">⚙️ Commissioning guide for this job</Link>
+        </div>
         <p className="text-sm font-bold text-sun-deep">{j.status}</p>
         <h1 className="text-2xl font-bold leading-tight">{j.companyName}</h1>
         <a className="text-lg underline block" href={`https://maps.google.com/?q=${encodeURIComponent(j.address)}`} target="_blank" rel="noreferrer">{j.address}</a>
@@ -79,9 +87,10 @@ export default function BriefPage() {
         )}
         <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
           <div className="border-2 border-ink p-2 bg-white" data-testid="brief-export">
-            <p className="text-xs text-muted">Export limit</p>
+            <p className="text-xs text-muted">Export in the job notes</p>
             <p className="font-bold">{brief.exportLimit ? (brief.exportLimit.kw === 0 ? "Zero export" : `${brief.exportLimit.kw} kW`) : "Not in the notes"}</p>
             {brief.exportLimit && <p className="text-xs text-muted">{brief.exportLimit.source}: “{brief.exportLimit.text}”</p>}
+            {brief.exportLimit && brief.exportForJob?.fromApproval && brief.exportLimit.kw !== brief.exportForJob.kw && brief.exportLimit.kw !== brief.prelim?.approvedExportKw && <p className="text-xs font-bold text-danger" data-testid="brief-export-differs">Differs from the approval ({brief.exportForJob.kw} kW at installation): the approval wins.</p>}
           </div>
           <div className="border-2 border-ink p-2 bg-white">
             <p className="text-xs text-muted">NOC / network</p>

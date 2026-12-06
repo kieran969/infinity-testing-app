@@ -5,6 +5,7 @@ import { hb } from "@/lib/handbook/store";
 import { listNotes, searchAllJobs } from "@/lib/servicem8/client";
 import { st } from "@/lib/stock/store";
 import type { Brief } from "./brief";
+import { buildPickList } from "@/lib/stock/wholesaler";
 import { categoryLabel, faultsForModel, modelsIn, parseGuides, searchGuides, supportHours, withSettings, type Guides, type ModelEntry } from "./guides";
 import { site } from "./store";
 import type { Source, StuckThread, Suggest } from "./types";
@@ -26,6 +27,7 @@ How to help:
 - Work ONE step at a time. Ask one clarifying question or give one check to do, then wait for the result. Keep each reply under about 120 words. Use short numbered steps only when a check has several parts.
 - Start from what you know: the job (below), the photos, and the tools. Use the tools before guessing: guides_search for fault codes and commissioning steps, model_lookup for the exact models Infinity buys (manual links, how well the saved codes cover that model, its commissioning guide), past_jobs for how Infinity fixed the same brand/model/symptom before, handbook_search for how Infinity does things, warranty_playbook for the manufacturer's claim route, find_part when a part is needed, support_contact for the brand's tech support line. Use web search for manufacturer manuals, fault code meanings and service bulletins; prefer manufacturer sources and say where it came from.
 - On the first reply about a fault, ALWAYS check guides_search (Infinity's saved fault codes) and past_jobs before answering, and use web search when the saved guides don't cover the code or model. Say briefly what you checked.
+- If the installer asks what to grab at the wholesaler or for upcoming jobs, call wholesaler_list and summarise what to grab (job by job) and what to check on site; tell them the full list is in My van → Heading to the wholesaler?
 - Read photos carefully (error screens, data plates, wiring, isolators, meters). Quote codes and model numbers exactly.
 
 Safety (non-negotiable):
@@ -40,6 +42,7 @@ Only when an outcome clearly fits, add ONE final line exactly like: [[suggest: f
 const TOOLS = [
   { type: "function", name: "guides_search", description: "Search Infinity's fault codes, commissioning guides, stop-work decision guides and brand support contacts.", parameters: { type: "object", properties: { query: { type: "string", description: "brand, model, code or symptom" } }, required: ["query"] } },
   { type: "function", name: "model_lookup", description: "Look up a model Infinity buys (inverter, battery, EV charger, optimiser): official manual links, whether the saved fault codes and commissioning come from that exact manual (yes/partial/no), and the saved codes for it.", parameters: { type: "object", properties: { query: { type: "string", description: "model or SKU, e.g. SAJ H2-5K-S2, KH9.9, E5KS-D22" } }, required: ["query"] } },
+  { type: "function", name: "wholesaler_list", description: "The installer's 'heading to the wholesaler' pick list: their ServiceM8 jobs for the next few working days, the gear each needs vs their van stock and open restock reminders. Use when they ask what to grab or pick up.", parameters: { type: "object", properties: { query: { type: "string" } }, required: [] } },
   { type: "function", name: "past_jobs", description: "Find past ServiceM8 jobs with the same brand/model/fault code/symptom and read their notes (what fixed it).", parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } },
   { type: "function", name: "handbook_search", description: "Search the Infinity staff handbook (procedures, who approves what, warranty process, safety).", parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } },
   { type: "function", name: "warranty_playbook", description: "The manufacturer warranty claim route and evidence Infinity needs for a brand.", parameters: { type: "object", properties: { brand: { type: "string" } }, required: ["brand"] } },
@@ -76,7 +79,7 @@ export function modelText(g: Guides, m: ModelEntry): string {
   ].filter(Boolean).join("\n");
 }
 
-export async function runTool(name: string, args: Record<string, unknown>, ctx: { jobUuid: string }): Promise<string> {
+export async function runTool(name: string, args: Record<string, unknown>, ctx: { jobUuid: string; staffId?: string }): Promise<string> {
   const q = String(args.query || args.brand || "").slice(0, 200);
   try {
     if (name === "guides_search") {
@@ -112,6 +115,13 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
           return `SUPPORT ${h.title}: ${h.snippet}`;
         })
         .join("\n---\n");
+    }
+    if (name === "wholesaler_list") {
+      if (!ctx.staffId) return "Not available.";
+      const p = await buildPickList(ctx.staffId, { ai: false });
+      const lines = p.jobs.map((j) => `Job ${j.jobNumber} (${j.date}, ${j.types.join("/") || "no kit"}): ${j.lines.filter((l) => l.grab > 0).map((l) => `${l.grab} ${l.unit} ${l.item || l.label}${l.check ? ` [check: ${l.check}]` : ""}`).join("; ") || "van has it"}`);
+      if (p.reminders.length) lines.push(`Restock reminders: ${p.reminders.map((l) => `${l.grab} ${l.item}`).join("; ")}`);
+      return lines.length ? `${lines.join("\n")}\nFull list: /stock/wholesaler` : "No jobs scheduled in the next few working days.";
     }
     if (name === "model_lookup") {
       const g = await loadGuides();
@@ -167,7 +177,12 @@ export function jobContext(brief: Brief | null, threadJob: { jobNumber: string; 
     `Job ${j.jobNumber} | ${j.status} | ${j.address} | client ${j.companyName}`,
     `Description: ${clip(j.description, 1500)}`,
     brief.system.length ? `System: ${brief.system.map((s) => `${s.label}: ${s.value}`).join("; ")}` : "",
-    brief.exportLimit ? `Export limit: ${brief.exportLimit.text}` : "",
+    brief.exportForJob
+      ? `EXPORT LIMIT FOR THIS JOB: ${brief.exportForJob.zero ? "zero export" : `${brief.exportForJob.kw} kW`} (${brief.exportForJob.fromApproval ? `Western Power/Synergy preliminary approval${brief.prelim?.ref ? ` ref ${brief.prelim.ref}` : ""}${brief.prelim?.date ? `, ${brief.prelim.date}` : ""}` : "no prelim approval found: fixed default, never above 1.5 kW until the office confirms"})`
+      : "",
+    brief.prelim?.approvedExportKw != null && brief.prelim.installExportKw != null && brief.prelim.approvedExportKw !== brief.prelim.installExportKw ? `Approved Export Limit (AEL) ${brief.prelim.approvedExportKw} kW is enabled later by Western Power: at commissioning set only ${brief.prelim.installExportKw} kW.` : "",
+    brief.prelim ? `Approval details: ${[brief.prelim.inverterKw != null ? `inverter ${brief.prelim.inverterKw} kVA` : "", brief.prelim.batteryKwh != null ? `battery ${brief.prelim.batteryKwh} kWh` : "", brief.prelim.phases || "", ...brief.prelim.conditions].filter(Boolean).join("; ")}${brief.prelim.mismatches.length ? `. MISMATCH: ${brief.prelim.mismatches.join(" ")}` : ""}` : "",
+    brief.exportLimit ? `Export in the job notes: ${brief.exportLimit.text}` : "",
     brief.materials.length ? `Materials/line items: ${brief.materials.map((m) => `${m.qty} x ${m.name}${m.serials ? ` [serials ${m.serials}]` : ""}`).join("; ")}` : "",
     brief.notes.length ? `Job notes (newest last): ${clip(brief.notes.map((n) => n.note.replace(/\s+/g, " ")).join(" | "), 2000)}` : "",
     brief.attachments.length ? `Attachments: ${brief.attachments.slice(0, 20).map((a) => a.name).join(", ")}` : "",
@@ -265,7 +280,7 @@ export async function askFaultAi(thread: StuckThread, brief: Brief | null, photo
         args = {};
       }
       refs.push(`${c.name}: ${String(args.query || args.brand || "").slice(0, 60)}`);
-      input.push({ type: "function_call_output", call_id: c.call_id, output: await runTool(String(c.name), args, { jobUuid: thread.jobUuid }) });
+      input.push({ type: "function_call_output", call_id: c.call_id, output: await runTool(String(c.name), args, { jobUuid: thread.jobUuid, staffId: thread.staffId }) });
     }
   }
   return fallbackReply(thread, "The AI took too many steps.");

@@ -1,12 +1,13 @@
 import type { SqlLike, Row, SqlVal } from "@/lib/timesheets/core";
 import { ValidationError } from "@/lib/timesheets/types";
-import { perthDay, weekStart } from "@/lib/timesheets/time";
+import { addDays, perthDay, weekStart } from "@/lib/timesheets/time";
 import { SUGGESTED_VAN_KIT } from "@/config/stock/van-kit";
+import { DEFAULT_JOB_KITS, type JobKit } from "@/config/stock/job-kits";
 import { parseCsv, toCsv } from "./csv";
 import { VAN_CHECKLIST } from "./types";
 import type {
   CheckState, CountLine, CountRecord, Item, Location, LocationKind, Order, OrderLine, OrderStatus, ParRow, Pending, PendingStatus,
-  StockSettings, Stockout, Supplier, Tool, ToolCheck, Transfer, VanCheck,
+  ReminderKind, RestockReminder, RestockSettings, StockSettings, Stockout, Supplier, Tool, ToolCheck, Transfer, VanCheck,
 } from "./types";
 
 /**
@@ -35,6 +36,9 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS stock_tool_moves (id INTEGER PRIMARY KEY AUTOINCREMENT, tool_id TEXT, at TEXT, from_loc TEXT, to_loc TEXT, from_staff TEXT, to_staff TEXT, actor TEXT, note TEXT)`,
   `CREATE TABLE IF NOT EXISTS stock_tool_checks (id TEXT PRIMARY KEY, location_id TEXT, month TEXT, at TEXT, actor TEXT, signed_name TEXT, lines TEXT, missing INTEGER)`,
   `CREATE TABLE IF NOT EXISTS stock_van_checks (id TEXT PRIMARY KEY, location_id TEXT, month TEXT, at TEXT, actor TEXT, signed_name TEXT, photos TEXT, checklist TEXT, notes TEXT, fails INTEGER)`,
+  `CREATE TABLE IF NOT EXISTS stock_reminders (id TEXT PRIMARY KEY, location_id TEXT NOT NULL, item_id TEXT NOT NULL, kind TEXT NOT NULL, source TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT, created_by TEXT, note TEXT DEFAULT '', paused_until TEXT, order_po TEXT, resolved_at TEXT, resolved_by TEXT, resolved_qty REAL)`,
+  `CREATE INDEX IF NOT EXISTS stock_reminders_open ON stock_reminders (status, location_id, item_id)`,
+  `CREATE TABLE IF NOT EXISTS stock_reminder_sends (staff_id TEXT PRIMARY KEY, last_at TEXT, ids TEXT)`,
   `CREATE TABLE IF NOT EXISTS stock_stockouts (id TEXT PRIMARY KEY, at TEXT, location_id TEXT, staff_id TEXT, item_id TEXT, item_text TEXT, job_number TEXT, kind TEXT, minutes REAL, note TEXT)`,
 ];
 
@@ -43,6 +47,10 @@ export const WORKSHOP_ID = "workshop";
 export const SEED_VEHICLES = ["Hiace", "iLoad", "Transit", "Isuzu truck", "Hilux workmate"];
 export const MAX_PHOTO_B64 = 1_400_000;
 const DEFAULT_SETTINGS: StockSettings = { reminder: { enabled: false, weekday: 4, hour: 14 }, morningPickList: { enabled: false }, workshopAddress: "", poPrefix: "INF-PO-" };
+
+export const DEFAULT_RESTOCK: RestockSettings = { enabled: true, intervalHours: 2, startHour: 7, endHour: 17, days: [0, 1, 2, 3, 4], skipHolidays: true, notifyDriver: true, office: null, orderPauseDays: 3 };
+/** Statuses that still need someone: open, or ordered (paused until a date). */
+const ACTIVE = ["open", "ordered"];
 
 const num = (v: SqlVal | undefined): number => (v == null || v === "" ? 0 : Number(v));
 const numOrNull = (v: SqlVal | undefined): number | null => (v == null || v === "" ? null : Number(v));
@@ -543,6 +551,7 @@ export class StockCore {
       `INSERT INTO stock_levels (location_id, item_id, qty, counted_at) VALUES (?,?,?,NULL) ON CONFLICT(location_id, item_id) DO UPDATE SET qty=qty+excluded.qty`,
       locationId, itemId, delta,
     );
+    this.watchLevel(locationId, itemId, delta, kind, actor);
   }
   levels(locationId: string): { itemId: string; qty: number; countedAt: string | null }[] {
     return this.sql.all(`SELECT item_id, qty, counted_at FROM stock_levels WHERE location_id=?`, locationId).map((r) => ({ itemId: str(r.item_id), qty: num(r.qty), countedAt: r.counted_at ? str(r.counted_at) : null }));
@@ -585,6 +594,7 @@ export class StockCore {
           `INSERT INTO stock_levels (location_id, item_id, qty, counted_at) VALUES (?,?,?,?) ON CONFLICT(location_id, item_id) DO UPDATE SET qty=excluded.qty, counted_at=excluded.counted_at`,
           loc.id, c.itemId, counted, at,
         );
+        this.watchLevel(loc.id, c.itemId, delta, "count", actor);
       }
       const varianceQty = round2(lines.reduce((s, l) => s + Math.abs(l.variance), 0));
       const missingValue = round2(lines.reduce((s, l) => s + (l.value != null && l.value < 0 ? -l.value : 0), 0));
@@ -673,6 +683,12 @@ export class StockCore {
         lines.push({ itemId: p.itemId, description: p.description, unit: p.unit, bin: p.bin, qty: p.qty, min: p.min, target: p.target, need, workshopQty: this.level(WORKSHOP_ID, p.itemId)?.qty ?? null, usedRecently: used });
         picks.set(p.itemId, (picks.get(p.itemId) || 0) + need);
       }
+      for (const r of this.listReminders({ locationId: loc.id, status: "active" })) {
+        if (lines.some((l) => l.itemId === r.itemId)) continue;
+        const it = this.getItem(r.itemId);
+        lines.push({ itemId: r.itemId, description: it.description, unit: it.unit, bin: "", qty: r.qty, min: r.min, target: r.target, need: r.need, workshopQty: this.level(WORKSHOP_ID, r.itemId)?.qty ?? null, usedRecently: 0 });
+        picks.set(r.itemId, (picks.get(r.itemId) || 0) + r.need);
+      }
       if (lines.length) vans.push({ locationId: loc.id, locationName: loc.name, staffId: loc.staffId, lines });
     }
     const wsPars = new Map(this.listPars(WORKSHOP_ID).map((p) => [p.itemId, p]));
@@ -756,8 +772,296 @@ export class StockCore {
     return this.getTransfer(id);
   }
 
+  // ---------- wholesaler pick list (job kits) ----------
+  getJobKits(): JobKit[] {
+    const r = this.sql.all(`SELECT value FROM stock_settings WHERE key='jobKits'`)[0];
+    return r ? (JSON.parse(str(r.value)) as JobKit[]) : DEFAULT_JOB_KITS;
+  }
+  saveJobKits(kits: JobKit[] | null): JobKit[] {
+    if (kits == null) {
+      this.sql.run(`DELETE FROM stock_settings WHERE key='jobKits'`);
+      return DEFAULT_JOB_KITS;
+    }
+    const issues: Record<string, string> = {};
+    if (!Array.isArray(kits) || kits.length > 30) issues.kits = "Up to 30 job types.";
+    const clean = (Array.isArray(kits) ? kits : []).map((k, i) => {
+      const type = String(k.type || "").trim().toLowerCase().replace(/[^a-z0-9_]+/g, "_").slice(0, 30);
+      if (!type) issues[`kit${i}`] = "Each job type needs a name.";
+      try {
+        new RegExp(String(k.match || ""), "i");
+      } catch {
+        issues[`kit${i}`] = `${k.label || type}: the "recognise by" words aren't valid.`;
+      }
+      const lines = (Array.isArray(k.lines) ? k.lines : []).slice(0, 40).map((l, j) => ({
+        key: String(l.key || `${type}-${j + 1}`).slice(0, 40), label: String(l.label || "").trim().slice(0, 160), qty: Math.max(0, Number(l.qty) || 0), unit: String(l.unit || "each").slice(0, 20),
+        search: String(l.search || l.label || "").trim().slice(0, 80), why: String(l.why || "").slice(0, 200), ...(l.check ? { check: String(l.check).slice(0, 240) } : {}),
+      })).filter((l) => l.label);
+      return { type, label: String(k.label || type).slice(0, 60), match: String(k.match || "").slice(0, 300), lines };
+    });
+    if (Object.keys(issues).length) throw new ValidationError(issues);
+    this.sql.run(`INSERT OR REPLACE INTO stock_settings (key, value) VALUES ('jobKits', ?)`, JSON.stringify(clean));
+    return clean;
+  }
+  getWholesalerSettings(): { daysAhead: number; useAi: boolean } {
+    const r = this.sql.all(`SELECT value FROM stock_settings WHERE key='wholesaler'`)[0];
+    return { daysAhead: 3, useAi: true, ...(r ? JSON.parse(str(r.value)) : {}) };
+  }
+  saveWholesalerSettings(input: { daysAhead?: number; useAi?: boolean }): { daysAhead: number; useAi: boolean } {
+    const next = { ...this.getWholesalerSettings(), ...input };
+    if (!Number.isInteger(next.daysAhead) || next.daysAhead < 0 || next.daysAhead > 10) throw new ValidationError({ daysAhead: "0 to 10 working days." });
+    const clean = { daysAhead: next.daysAhead, useAi: Boolean(next.useAi) };
+    this.sql.run(`INSERT OR REPLACE INTO stock_settings (key, value) VALUES ('wholesaler', ?)`, JSON.stringify(clean));
+    return clean;
+  }
+  /**
+   * Match free-text gear ("rcbo 32a", "6mm twin earth") to a stock item: the van's own list first, then the catalogue.
+   * Returns what's on the van now. No prices.
+   */
+  matchGear(locationId: string | null, searches: string[]): ({ itemId: string; description: string; unit: string; inVan: number | null } | null)[] {
+    const pars = locationId ? this.listPars(locationId) : [];
+    return searches.map((q) => {
+      const words = normKey(q).split(" ").filter(Boolean);
+      if (!words.length) return null;
+      const has = (t: string) => words.every((w) => normKey(t).includes(w));
+      const par = pars.find((p) => has(`${p.description} ${p.sku} ${p.category}`));
+      if (par) return { itemId: par.itemId, description: par.description, unit: par.unit, inVan: par.qty ?? (locationId ? this.level(locationId, par.itemId)?.qty ?? null : null) };
+      // Loosen: drop words from the end until something matches (e.g. "conduit 25mm" → "conduit").
+      for (let n = words.length; n >= 1; n--) {
+        const sub = words.slice(0, n);
+        const it = this.searchItems({ q: sub.join(" "), limit: 5 }).items.find((x) => sub.every((w) => normKey(`${x.description} ${x.sku} ${x.category || ""}`).includes(w)));
+        if (it) return { itemId: it.id, description: it.description, unit: it.unit, inVan: locationId ? this.level(locationId, it.id)?.qty ?? null : null };
+        const p2 = pars.find((p) => words.slice(0, n).every((w) => normKey(`${p.description} ${p.sku}`).includes(w)));
+        if (p2) return { itemId: p2.itemId, description: p2.description, unit: p2.unit, inVan: p2.qty };
+      }
+      return null;
+    });
+  }
+  /** "Grabbed it": items bought at the wholesaler go onto the van (a receipt, like a restock in). */
+  receivePurchase(input: { locationId: string; lines: { itemId: string; qty: number }[]; note?: string; clientId?: string; at?: string }, actor: string): { ok: true; added: number; duplicate?: boolean } {
+    return this.once(input.clientId, () => {
+      this.getLocation(input.locationId);
+      const at = input.at && !Number.isNaN(Date.parse(input.at)) ? new Date(input.at).toISOString() : this.now();
+      let added = 0;
+      for (const l of input.lines || []) {
+        const q = round2(Number(l.qty));
+        if (!(q > 0)) continue;
+        this.getItem(l.itemId);
+        this.move(input.locationId, l.itemId, q, "purchase", "wholesaler", actor, (input.note || "").slice(0, 120), at);
+        added++;
+      }
+      if (!added) throw new ValidationError({ lines: "Tick at least one item." });
+      return { ok: true as const, added };
+    });
+  }
+
+  // ---------- restock reminders ----------
+  /** The store's clock (tests run it at a fixed time). */
+  clockNow(): string {
+    return this.now();
+  }
+  getRestockSettings(): RestockSettings {
+    const r = this.sql.all(`SELECT value FROM stock_settings WHERE key='restockReminders'`)[0];
+    return { ...DEFAULT_RESTOCK, ...(r ? (JSON.parse(str(r.value)) as Partial<RestockSettings>) : {}) };
+  }
+  saveRestockSettings(input: Partial<RestockSettings>): RestockSettings {
+    const next = { ...this.getRestockSettings(), ...input };
+    const issues: Record<string, string> = {};
+    if (![1, 2, 3, 4].includes(Number(next.intervalHours))) issues.intervalHours = "Repeat every 1, 2, 3 or 4 hours.";
+    // The worker wakes hourly 7 am–6 pm Perth (cron), so the window has to sit inside that.
+    if (!Number.isInteger(next.startHour) || next.startHour < 7 || next.startHour > 18) issues.startHour = "Start between 7 am and 6 pm.";
+    if (!Number.isInteger(next.endHour) || next.endHour < next.startHour || next.endHour > 18) issues.endHour = "Finish after the start, by 6 pm.";
+    if (!Array.isArray(next.days) || !next.days.length || next.days.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) issues.days = "Pick at least one day.";
+    if (!Number.isInteger(next.orderPauseDays) || next.orderPauseDays < 1 || next.orderPauseDays > 30) issues.orderPauseDays = "1 to 30 days.";
+    if (next.office != null && (!Array.isArray(next.office) || next.office.some((x) => typeof x !== "string"))) issues.office = "Pick office users.";
+    if (Object.keys(issues).length) throw new ValidationError(issues);
+    const clean: RestockSettings = {
+      enabled: Boolean(next.enabled), intervalHours: Number(next.intervalHours), startHour: next.startHour, endHour: next.endHour, days: [...new Set(next.days)].sort(),
+      skipHolidays: Boolean(next.skipHolidays), notifyDriver: Boolean(next.notifyDriver), office: next.office == null ? null : [...new Set(next.office)], orderPauseDays: next.orderPauseDays,
+    };
+    this.sql.run(`INSERT OR REPLACE INTO stock_settings (key, value) VALUES ('restockReminders', ?)`, JSON.stringify(clean));
+    return clean;
+  }
+
+  private reminderRow(r: Row): RestockReminder {
+    const locationId = str(r.location_id);
+    const itemId = str(r.item_id);
+    const par = this.sql.all(`SELECT min, target FROM stock_pars WHERE location_id=? AND item_id=?`, locationId, itemId)[0];
+    const lvl = this.level(locationId, itemId);
+    const min = par ? num(par.min) : 0;
+    const target = par ? num(par.target) : 0;
+    const qty = lvl ? lvl.qty : null;
+    const need = target > 0 ? Math.max(1, Math.ceil(target - Math.max(0, qty ?? 0))) : 1;
+    return {
+      id: str(r.id), locationId, locationName: str(r.loc_name), locationKind: str(r.loc_kind) as LocationKind, driverId: r.loc_staff ? str(r.loc_staff) : null,
+      itemId, description: str(r.description), unit: str(r.unit), kind: str(r.kind) as ReminderKind, source: str(r.source) as "manual", status: str(r.status) as RestockReminder["status"],
+      createdAt: str(r.created_at), createdBy: str(r.created_by), note: str(r.note), qty, min, target, need,
+      pausedUntil: r.paused_until ? str(r.paused_until) : null, orderPo: r.order_po ? str(r.order_po) : null,
+      resolvedAt: r.resolved_at ? str(r.resolved_at) : null, resolvedBy: r.resolved_by ? str(r.resolved_by) : null, resolvedQty: numOrNull(r.resolved_qty),
+    };
+  }
+  private reminderQuery(where: string, ...p: SqlVal[]): RestockReminder[] {
+    return this.sql
+      .all(
+        `SELECT r.*, l.name AS loc_name, l.kind AS loc_kind, l.staff_id AS loc_staff, i.description, i.unit FROM stock_reminders r
+         JOIN stock_locations l ON l.id=r.location_id JOIN stock_items i ON i.id=r.item_id ${where}`,
+        ...p,
+      )
+      .map((r) => this.reminderRow(r));
+  }
+  getReminder(id: string): RestockReminder {
+    const r = this.reminderQuery(`WHERE r.id=?`, id)[0];
+    if (!r) throw Object.assign(new Error("Reminder not found."), { status: 404 });
+    return r;
+  }
+  /** Active (open + ordered) by default; "open" = needs a push now (ordered ones whose pause has passed count as open). */
+  listReminders(opts: { locationId?: string; locationIds?: string[]; status?: "active" | "open" | "closed" | "all"; limit?: number } = {}): RestockReminder[] {
+    this.reopenPaused();
+    const where: string[] = [];
+    const p: SqlVal[] = [];
+    const status = opts.status || "active";
+    if (status === "active") where.push(`r.status IN ('open','ordered')`);
+    else if (status === "open") where.push(`r.status='open'`);
+    else if (status === "closed") where.push(`r.status IN ('restocked','cancelled')`);
+    if (opts.locationId) (where.push("r.location_id=?"), p.push(opts.locationId));
+    if (opts.locationIds) {
+      if (!opts.locationIds.length) return [];
+      where.push(`r.location_id IN (${opts.locationIds.map(() => "?").join(",")})`);
+      p.push(...opts.locationIds);
+    }
+    const order = status === "closed" || status === "all" ? "r.resolved_at DESC, r.created_at DESC" : "CASE r.status WHEN 'open' THEN 0 ELSE 1 END, CASE r.kind WHEN 'out' THEN 0 ELSE 1 END, r.created_at";
+    return this.reminderQuery(`${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY ${order} LIMIT ?`, ...p, opts.limit || 200);
+  }
+  /** Ordered reminders whose "expected by" date has arrived start reminding again. */
+  private reopenPaused(): void {
+    this.sql.run(`UPDATE stock_reminders SET status='open', note=TRIM(note || ' (order due ' || paused_until || ', not marked restocked)') WHERE status='ordered' AND paused_until IS NOT NULL AND paused_until<=?`, perthDay(this.clock()));
+  }
+
+  /** Tap "Last one used / ran out" or "Running low" (or a level hit 0 / dropped below min). One active reminder per item and place. */
+  raiseReminder(input: { locationId: string; itemId: string; kind: ReminderKind; note?: string; clientId?: string; source?: "manual" | "auto" }, actor: string): RestockReminder & { duplicate?: boolean; existed?: boolean } {
+    return this.once(input.clientId, () => {
+      this.getLocation(input.locationId);
+      this.getItem(input.itemId);
+      const kind: ReminderKind = input.kind === "low" ? "low" : "out";
+      const cur = this.sql.all(`SELECT id, kind, status FROM stock_reminders WHERE location_id=? AND item_id=? AND status IN ('open','ordered')`, input.locationId, input.itemId)[0];
+      if (cur) {
+        // "Ran out" beats "running low"; a new report on an ordered item keeps it ordered (it's on the way).
+        if (kind === "out" && str(cur.kind) !== "out") this.sql.run(`UPDATE stock_reminders SET kind='out' WHERE id=?`, str(cur.id));
+        if (input.note) this.sql.run(`UPDATE stock_reminders SET note=? WHERE id=?`, input.note.slice(0, 200), str(cur.id));
+        return { ...this.getReminder(str(cur.id)), existed: true };
+      }
+      const id = this.id("rem");
+      this.sql.run(
+        `INSERT INTO stock_reminders (id, location_id, item_id, kind, source, status, created_at, created_by, note) VALUES (?,?,?,?,?,?,?,?,?)`,
+        id, input.locationId, input.itemId, kind, input.source || "manual", "open", this.now(), actor, (input.note || "").slice(0, 200),
+      );
+      return this.getReminder(id);
+    });
+  }
+
+  /**
+   * Restocked (optionally "now have N": sets the level like a one-line count) or Ordered (paused until a date).
+   * Closing from the van or the office closes it for everyone.
+   */
+  resolveReminder(id: string, input: { action: "restocked" | "ordered" | "cancel"; qty?: number | null; until?: string; po?: string; clientId?: string }, actor: string): RestockReminder & { duplicate?: boolean } {
+    return this.once(input.clientId, () => {
+      const r = this.getReminder(id);
+      if (!ACTIVE.includes(r.status)) return r; // already closed by someone else: nothing to do
+      const at = this.now();
+      if (input.action === "ordered") {
+        const until = input.until && /^\d{4}-\d{2}-\d{2}$/.test(input.until) ? input.until : addDays(perthDay(this.clock()), this.getRestockSettings().orderPauseDays);
+        if (until <= perthDay(this.clock())) throw new ValidationError({ until: "Pick a date after today." });
+        this.sql.run(`UPDATE stock_reminders SET status='ordered', paused_until=?, order_po=COALESCE(?, order_po) WHERE id=?`, until, input.po || null, id);
+        return this.getReminder(id);
+      }
+      if (input.action === "restocked" && input.qty != null && input.qty !== ("" as unknown)) {
+        const q = Number(input.qty);
+        if (!Number.isFinite(q) || q < 0) throw new ValidationError({ qty: "Quantity must be 0 or more." });
+        const lvl = this.level(r.locationId, r.itemId);
+        // close first so the level change below doesn't re-open or re-close it
+        this.sql.run(`UPDATE stock_reminders SET status='restocked', resolved_at=?, resolved_by=?, resolved_qty=? WHERE id=?`, at, actor, q, id);
+        const delta = round2(q - (lvl?.qty ?? 0));
+        this.sql.run(`INSERT INTO stock_moves (at, location_id, item_id, delta, kind, ref, actor, note) VALUES (?,?,?,?,?,?,?,?)`, at, r.locationId, r.itemId, delta, "restock", id, actor, "restock reminder: now have");
+        this.sql.run(
+          `INSERT INTO stock_levels (location_id, item_id, qty, counted_at) VALUES (?,?,?,?) ON CONFLICT(location_id, item_id) DO UPDATE SET qty=excluded.qty, counted_at=excluded.counted_at`,
+          r.locationId, r.itemId, q, at,
+        );
+        return this.getReminder(id);
+      }
+      this.sql.run(`UPDATE stock_reminders SET status=?, resolved_at=?, resolved_by=? WHERE id=?`, input.action === "cancel" ? "cancelled" : "restocked", at, actor, id);
+      return this.getReminder(id);
+    });
+  }
+
+  /** Every level change: hit 0 / dropped below min → auto reminder; back up to min (restock in, receipt, count) → auto close. */
+  private watchLevel(locationId: string, itemId: string, delta: number, kind: string, actor: string): void {
+    const par = this.sql.all(`SELECT min FROM stock_pars WHERE location_id=? AND item_id=?`, locationId, itemId)[0];
+    const qty = this.level(locationId, itemId)?.qty ?? 0;
+    const min = par ? num(par.min) : 0;
+    if (par && (delta < 0 || kind === "count")) {
+      const k: ReminderKind | null = qty <= 0 ? "out" : min > 0 && qty < min ? "low" : null;
+      if (k) {
+        this.raiseReminder({ locationId, itemId, kind: k, source: "auto", note: kind === "count" ? "from the count" : "" }, actor);
+        return;
+      }
+    }
+    if (delta > 0 || kind === "count") {
+      if (qty >= Math.max(1, min)) {
+        this.sql.run(
+          `UPDATE stock_reminders SET status='restocked', resolved_at=?, resolved_by=?, resolved_qty=? WHERE location_id=? AND item_id=? AND status IN ('open','ordered')`,
+          this.now(), `auto:${kind}`, qty, locationId, itemId,
+        );
+      }
+    }
+  }
+
+  /**
+   * Who to push and which reminders each person gets, bundled: the van's driver (from the vehicle list) for their van,
+   * office users for everything (the workshop goes to office only). Sends when someone has a reminder they haven't been
+   * told about, or when the repeat interval has passed. Outside the window (days/hours, Perth) nothing is due.
+   */
+  dueRestockPushes(officeIds: string[], when: Date | string = this.clock()): { inWindow: boolean; why: string; pushes: { staffId: string; reminders: RestockReminder[]; isNew: boolean }[] } {
+    const at = new Date(when);
+    const set = this.getRestockSettings();
+    const day = perthDay(at);
+    const hour = new Date(at.getTime() + 8 * 3600_000).getUTCHours();
+    const dow = (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7;
+    const open = this.listReminders({ status: "open" });
+    const why = !set.enabled ? "restock reminders are off" : !set.days.includes(dow) ? "not a reminder day" : hour < set.startHour || hour > set.endHour ? "outside reminder hours" : "";
+    if (why) return { inWindow: false, why, pushes: [] };
+    const office = set.office == null ? officeIds : officeIds.filter((id) => set.office!.includes(id));
+    const per = new Map<string, RestockReminder[]>();
+    const add = (sid: string, r: RestockReminder) => per.set(sid, [...(per.get(sid) || []), r]);
+    for (const r of open) {
+      if (set.notifyDriver && r.locationKind === "van" && r.driverId) add(r.driverId, r);
+      for (const o of office) if (o !== r.driverId) add(o, r);
+    }
+    const pushes = [];
+    for (const [staffId, list] of per) {
+      const prev = this.sql.all(`SELECT last_at, ids FROM stock_reminder_sends WHERE staff_id=?`, staffId)[0];
+      const told = new Set<string>(prev ? (JSON.parse(str(prev.ids) || "[]") as string[]) : []);
+      const isNew = list.some((r) => !told.has(r.id));
+      const lastAt = prev ? Date.parse(str(prev.last_at)) : 0;
+      // 10 minutes of slack so an hourly cron tick doesn't miss a 2-hour repeat by seconds
+      const due = isNew || at.getTime() - lastAt >= set.intervalHours * 3600_000 - 10 * 60_000;
+      if (due) pushes.push({ staffId, reminders: list, isNew });
+    }
+    return { inWindow: true, why: "", pushes };
+  }
+  markRestockPushed(staffId: string, ids: string[], at = this.now()): void {
+    this.sql.run(`INSERT OR REPLACE INTO stock_reminder_sends (staff_id, last_at, ids) VALUES (?,?,?)`, staffId, at, JSON.stringify(ids));
+  }
+  /** Open reminders a person should see: their van's, plus everything for office users. */
+  reminderCount(locationIds: string[] | null): number {
+    this.reopenPaused();
+    if (locationIds && !locationIds.length) return 0;
+    const r = locationIds
+      ? this.sql.all(`SELECT COUNT(*) AS n FROM stock_reminders WHERE status='open' AND location_id IN (${locationIds.map(() => "?").join(",")})`, ...locationIds)[0]
+      : this.sql.all(`SELECT COUNT(*) AS n FROM stock_reminders WHERE status='open'`)[0];
+    return num(r?.n);
+  }
+
   // ---------- restock dashboard & orders ----------
-  restock(): { locationId: string; locationName: string; kind: string; itemId: string; sku: string; description: string; unit: string; qty: number | null; min: number; target: number; need: number; supplier: string; price: number | null; onOrder: number; suggested: boolean }[] {
+  restock(): { locationId: string; locationName: string; kind: string; itemId: string; sku: string; description: string; unit: string; qty: number | null; min: number; target: number; need: number; supplier: string; price: number | null; onOrder: number; suggested: boolean; reminder: null | { id: string; kind: ReminderKind; status: string } }[] {
     const onOrder = new Map(
       this.sql
         .all(`SELECT l.item_id, SUM(l.qty - l.received_qty) AS n FROM stock_order_lines l JOIN stock_orders o ON o.id=l.order_id WHERE o.status IN ('draft','sent','part_received') GROUP BY l.item_id`)
@@ -768,8 +1072,20 @@ export class StockCore {
       for (const p of this.listPars(loc.id)) {
         const need = needToTarget(p.qty, p.min, p.target);
         if (need <= 0) continue;
-        out.push({ locationId: loc.id, locationName: loc.name, kind: loc.kind, itemId: p.itemId, sku: p.sku, description: p.description, unit: p.unit, qty: p.qty, min: p.min, target: p.target, need, supplier: p.supplier || "", price: p.price ?? null, onOrder: onOrder.get(p.itemId) || 0, suggested: p.suggested });
+        out.push({ locationId: loc.id, locationName: loc.name, kind: loc.kind, itemId: p.itemId, sku: p.sku, description: p.description, unit: p.unit, qty: p.qty, min: p.min, target: p.target, need, supplier: p.supplier || "", price: p.price ?? null, onOrder: onOrder.get(p.itemId) || 0, suggested: p.suggested, reminder: null as null | { id: string; kind: ReminderKind; status: string } });
       }
+    }
+    // Open restock reminders ("ran out" / "running low") feed the restock list and the next supplier order.
+    for (const r of this.listReminders({ status: "active" })) {
+      const line = out.find((l) => l.locationId === r.locationId && l.itemId === r.itemId);
+      const rem = { id: r.id, kind: r.kind, status: r.status };
+      if (line) {
+        line.reminder = rem;
+        line.need = Math.max(line.need, r.need);
+        continue;
+      }
+      const it = this.getItem(r.itemId);
+      out.push({ locationId: r.locationId, locationName: r.locationName, kind: r.locationKind, itemId: r.itemId, sku: it.sku, description: it.description, unit: it.unit, qty: r.qty, min: r.min, target: r.target, need: r.need, supplier: it.supplier || "", price: it.price ?? null, onOrder: onOrder.get(r.itemId) || 0, suggested: false, reminder: rem });
     }
     return out;
   }
@@ -803,6 +1119,11 @@ export class StockCore {
         this.sql.run(`INSERT INTO stock_order_lines (order_id, item_id, sku, description, unit, qty, price, received_qty) VALUES (?,?,?,?,?,?,?,0)`, id, item.id, item.sku, item.description, item.unit, qty, price);
       }
       out.push(this.getOrder(id));
+      // Reminders for these items pause (ordered) until the order is due; receiving it closes the workshop ones.
+      const until = addDays(perthDay(this.clock()), this.getRestockSettings().orderPauseDays);
+      for (const { item } of g.values()) {
+        this.sql.run(`UPDATE stock_reminders SET status='ordered', paused_until=?, order_po=? WHERE item_id=? AND status='open'`, until, po, item.id);
+      }
     }
     return out;
   }

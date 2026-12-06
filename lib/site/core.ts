@@ -19,6 +19,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS site_outbox (id TEXT PRIMARY KEY, job_uuid TEXT, kind TEXT, ref_id TEXT, mode TEXT, ok INTEGER, data TEXT NOT NULL, at TEXT)`,
   `CREATE TABLE IF NOT EXISTS site_content (name TEXT PRIMARY KEY, body TEXT NOT NULL, updated_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS site_client_ids (id TEXT PRIMARY KEY, result TEXT, at TEXT)`,
+  `CREATE TABLE IF NOT EXISTS site_doc_reads (att_uuid TEXT PRIMARY KEY, job_uuid TEXT, data TEXT NOT NULL, at TEXT)`,
+  `CREATE TABLE IF NOT EXISTS site_meter_confirms (job_uuid TEXT PRIMARY KEY, data TEXT NOT NULL, at TEXT)`,
 ];
 
 /** Names only. Prices are set by the office in the app (Office → Job site → Variation prices). */
@@ -33,7 +35,7 @@ export const SEED_VARIATIONS: { name: string; unit: string; note?: string }[] = 
   { name: "Additional isolator / protection", unit: "each" },
 ];
 
-const DEFAULTS: SiteSettings = { liveWriteback: false, liveJobs: [], lineItems: true, noShowWaitMin: 15, exportLimitText: DEFAULT_EXPORT_TEXT };
+const DEFAULTS: SiteSettings = { liveWriteback: false, liveJobs: [], lineItems: true, noShowWaitMin: 15, exportLimitText: DEFAULT_EXPORT_TEXT, officePhone: "" };
 const MAX_CONTENT = 900_000;
 const LINK_DAYS = 14;
 type Row = Record<string, unknown>;
@@ -91,11 +93,42 @@ export class SiteCore {
       lineItems: input.lineItems == null ? cur.lineItems : Boolean(input.lineItems),
       noShowWaitMin: input.noShowWaitMin == null ? cur.noShowWaitMin : Math.round(Number(input.noShowWaitMin)),
       exportLimitText: input.exportLimitText == null ? cur.exportLimitText : String(input.exportLimitText).trim() || DEFAULT_EXPORT_TEXT,
+      officePhone: input.officePhone == null ? cur.officePhone : String(input.officePhone).trim().slice(0, 30),
     };
+    if (next.officePhone && (!/^\+?[\d\s()-]{6,20}$/.test(next.officePhone) || next.officePhone.replace(/\D/g, "") === "0400000000")) throw new ValidationError({ officePhone: "Enter the office phone number (digits, spaces, + or brackets)." });
     if (!Number.isFinite(next.noShowWaitMin) || next.noShowWaitMin < 0 || next.noShowWaitMin > 120) throw new ValidationError({ noShowWaitMin: "Wait time must be 0 to 120 minutes." });
     if (next.exportLimitText.length > 1500) throw new ValidationError({ exportLimitText: "Keep the export-limit wording under 1500 characters." });
     this.sql.run(`INSERT OR REPLACE INTO site_settings (key, value) VALUES ('settings', ?)`, JSON.stringify(next));
     return next;
+  }
+
+  // ---------- job documents read once (prelim approval / proposal transcriptions) ----------
+  getDocReads(ids: string[]): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const id of ids.slice(0, 40)) {
+      const r = this.sql.all(`SELECT data FROM site_doc_reads WHERE att_uuid=?`, id)[0];
+      if (r) out[id] = JSON.parse(str(r.data));
+    }
+    return out;
+  }
+  saveDocRead(attUuid: string, jobUuid: string, data: unknown): void {
+    this.sql.run(`INSERT OR REPLACE INTO site_doc_reads (att_uuid, job_uuid, data, at) VALUES (?,?,?,?)`, attUuid, jobUuid, JSON.stringify(data).slice(0, 20_000), this.now());
+  }
+  // ---------- meter number confirmed on site ----------
+  getMeterConfirm(jobUuid: string): Record<string, unknown> | null {
+    const r = this.sql.all(`SELECT data FROM site_meter_confirms WHERE job_uuid=?`, jobUuid)[0];
+    return r ? (JSON.parse(str(r.data)) as Record<string, unknown>) : null;
+  }
+  saveMeterConfirm(jobUuid: string, input: { meter: string; nmi?: string; photoId?: string | null; clientId?: string; writeback?: string }, actor: string): Record<string, unknown> {
+    return this.once(input.clientId, () => {
+      const meter = str(input.meter).toUpperCase().replace(/\s/g, "").slice(0, 20);
+      if (!/^[0-9A-Z-]{5,14}$/.test(meter) || !/\d{4,}/.test(meter)) throw new ValidationError({ meter: "Meter number should be 5 to 14 letters or numbers, with the digits from the meter face." });
+      const nmi = str(input.nmi).toUpperCase().replace(/[\s-]/g, "").slice(0, 12);
+      if (nmi && !/^[0-9A-Z]{10,11}$/.test(nmi)) throw new ValidationError({ nmi: "NMI should be 10 characters (11 with the check digit)." });
+      const data = { meter, nmi, photoId: input.photoId ? str(input.photoId).slice(0, 80) : null, by: actor, at: this.now(), writeback: str(input.writeback).slice(0, 40) };
+      this.sql.run(`INSERT OR REPLACE INTO site_meter_confirms (job_uuid, data, at) VALUES (?,?,?)`, jobUuid, JSON.stringify(data), this.now());
+      return data;
+    });
   }
 
   // ---------- variation price list ----------

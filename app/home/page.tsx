@@ -4,10 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Header } from "@/components/Header";
+import { PushBanner } from "@/components/stock/Remind";
 import { offlineStatus, useOnline, type OfflineStatus } from "@/lib/client/site";
 
 type Me = { staffId: string; name: string; role: string; timesheet: boolean; vehicle?: { id: string; name: string } | null };
-type Badges = { awaiting: number; stuckReplies: number; officeOpen: number; faqSuggested: number };
+type Badges = { restockOpen?: number; awaiting: number; stuckReplies: number; officeOpen: number; faqSuggested: number };
 type Tile = { href: string; icon: string; label: string; sub?: string; badge?: string | number; tone?: "sun" | "ink" | "white"; id: string };
 
 /** Home: big tiles, one tap to each section. Office tiles only for office/admin. */
@@ -43,12 +44,14 @@ export default function HomePage() {
     { id: "guides", href: "/guides", icon: "🔎", label: "Fault finder", sub: "Codes, commissioning, brand support" },
     ...(me?.vehicle
       ? [
-          { id: "stock", href: "/stock", icon: "🚐", label: "My van", sub: me.vehicle.name },
+          { id: "stock", href: "/stock", icon: "🚐", label: "My van", sub: me.vehicle.name, badge: b?.restockOpen ? `${b.restockOpen} 🔔` : undefined },
           { id: "used", href: "/stock/used", icon: "➖", label: "Used stock", sub: "Mark it off" },
         ]
       : me && office
         ? [{ id: "stock", href: "/stock", icon: "🏭", label: "Stock", sub: "No vehicle assigned · view any van or the workshop" }]
         : []),
+    ...(me?.vehicle || office ? [{ id: "reminders", href: "/stock/reminders", icon: "🔔", label: "Restock reminders", sub: b?.restockOpen ? "Ran out / low: tap to restock" : "Nothing to restock", badge: b?.restockOpen || undefined }] : []),
+    { id: "wholesaler", href: "/stock/wholesaler", icon: "🛒", label: "Heading to the wholesaler?", sub: "What to grab for your next jobs" },
     { id: "find", href: "/stock/find", icon: "📦", label: "Find a part", sub: "Which van has it" },
     { id: "handbook", href: "/handbook", icon: "📖", label: "Handbook" },
     { id: "leave", href: "/time/leave", icon: "🌴", label: "Leave" },
@@ -63,6 +66,8 @@ export default function HomePage() {
     { id: "wclaims", href: "/admin/warranty", icon: "🛠", label: "Warranty claims" },
     { id: "pins", href: "/admin/staff", icon: "🔑", label: "Staff & PINs" },
     { id: "reports", href: "/admin/stock/reports", icon: "📊", label: "Stock reports" },
+    { id: "rem-office", href: "/admin/stock/reminders", icon: "🔔", label: "Reminder settings", sub: "Restock pushes: when & who" },
+    { id: "kits", href: "/admin/stock/job-kits", icon: "🧰", label: "Job kits", sub: "Wholesaler list per job type" },
     { id: "vehicles", href: "/admin/stock/vans", icon: "🚚", label: "Vehicles & drivers", sub: "Assign vans" },
   ];
 
@@ -88,6 +93,7 @@ export default function HomePage() {
       <main className="px-3 py-4 max-w-lg mx-auto pb-16">
         <h1 className="text-2xl font-bold">{me ? `G'day ${me.name.split(" ")[0]}` : "Infinity App"}</h1>
         <p className="text-sm text-muted">What do you need?</p>
+        {(b?.restockOpen || 0) > 0 && <div className="mt-3"><PushBanner why="Restock reminders" /></div>}
         <div className="mt-3 grid grid-cols-2 gap-2" data-testid="home-tiles">
           {tiles.map(tile)}
         </div>

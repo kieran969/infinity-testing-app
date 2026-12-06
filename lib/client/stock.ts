@@ -114,6 +114,8 @@ export type MyVan = {
   /** The vehicle assigned to the signed-in person (server-side), or null for non-drivers. */
   ownVan?: { id: string; name: string } | null;
   van: { id: string; name: string; kind?: string; staffName: string } | null;
+  /** Open/ordered restock reminders for this van or the workshop. */
+  reminders?: { id: string; itemId: string; description: string; kind: "out" | "low"; status: "open" | "ordered" }[];
   pars: VanPar[];
   transfers: { id: string; fromId: string; createdAt: string; note: string; lines: { itemId: string; description: string; unit: string; qty: number }[] }[];
   pending: { id: string; jobNumber: string; name: string; description: string; itemId: string | null; qty: number; at: string }[];
