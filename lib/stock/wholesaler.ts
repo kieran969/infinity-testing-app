@@ -65,12 +65,12 @@ export async function buildPickList(staffId: string, opts: { now?: Date; fetchIm
   const kits = await st("getJobKits");
   const van = await st("vanFor", staffId);
   const span = Math.round((Date.parse(to) - Date.parse(today)) / 86400_000) + 1;
-  const mine = (await myJobUuids(staffId, now, span).catch(() => [])).filter((j) => days.includes(j.start.slice(0, 10))).slice(0, 10);
+  const mine = (await myJobUuids(staffId, now, span).catch(() => [])).filter((j) => days.includes(j.day)).slice(0, 12);
 
   const jobs: (PickJob & { drafts: Draft[]; text: string })[] = [];
   for (const j of mine) {
     const job = await getJob(j.uuid).catch(() => null);
-    if (!job) continue;
+    if (!job || job.active === false || /^(completed|quote|unsuccessful|cancell?ed)$/i.test(job.status)) continue;
     const [materials, atts] = await Promise.all([listMaterials(j.uuid).catch(() => []), listAttachments(j.uuid).catch(() => [])]);
     const proposal = atts.some((a) => /signed proposal|proposal|quote/i.test(a.name));
     const text = scrub([job.description, ...materials.map((m) => m.name), ...atts.filter((a) => /proposal|design|quote|ev|charger/i.test(a.name)).map((a) => a.name)].join("\n"));
@@ -86,7 +86,7 @@ export async function buildPickList(staffId: string, opts: { now?: Date; fetchIm
       drafts.push({ key: `mat-${drafts.length}`, label: m.name, search: m.name.replace(/\([^)]*\)/g, " ").split(/\s+/).slice(0, 3).join(" "), unit: "each", need: m.qty || 1, why: "On the ServiceM8 job materials.", check: "", source: "job material" });
     }
     jobs.push({
-      jobUuid: j.uuid, jobNumber: job.jobNumber, date: j.start.slice(0, 10), title: clip(job.description.split(/\n|\. /)[0] || "", 90), types, proposal,
+      jobUuid: j.uuid, jobNumber: job.jobNumber, date: j.day, title: clip(job.description.split(/\n|\. /)[0] || "", 90), types, proposal,
       equipment: materials.filter((m) => MAJOR.test(m.name)).map((m) => `${m.qty} × ${m.name}`).slice(0, 6),
       lines: [], caveats: [], summary: "", drafts, text,
     });

@@ -41,6 +41,7 @@ export function mapJob(raw: Record<string, unknown>, companyName = ""): JobRecor
     badges: parseBadges(raw.badges),
     categoryUuid: asText(raw.category_uuid) || undefined,
     ...customFields(raw),
+    ...(raw.active != null && raw.active !== "" ? { active: asText(raw.active) !== "0" } : {}),
   };
 }
 

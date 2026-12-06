@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { kvGet, kvSet } from "./db";
+import { freshMyJobs, MY_JOBS_RULE, type MyJobsPayload } from "@/lib/site/myjobs-rule";
 import type { RawPhoto } from "./stock";
 
 /**
@@ -166,7 +167,20 @@ export function usePending(): { total: number; parts: Record<string, number> } {
 }
 
 // ---------- offline download ----------
-export type OfflineStatus = { at: string; jobs: { uuid: string; jobNumber: string; address: string; start?: string }[]; files: number; pages: number };
+export type OfflineStatus = { at: string; rule?: string; linked?: boolean; jobs: { uuid: string; jobNumber: string; address: string; start?: string; day?: string; done?: boolean }[]; files: number; pages: number };
+
+/** "My jobs" from the server (or the offline copy), validated: old-rule copies ignored, past days dropped. */
+export async function loadMyJobs(): Promise<{ linked: boolean; jobs: NonNullable<MyJobsPayload["jobs"]>; error?: string; from?: string; to?: string; offline?: boolean }> {
+  try {
+    const r = await fetch("/api/site?op=my-jobs");
+    if (r.status === 401) return { linked: true, jobs: [], error: "Signed out. Sign in again." };
+    const d = freshMyJobs((await r.json().catch(() => null)) as MyJobsPayload | null);
+    if (!r.ok || !d) return { linked: true, jobs: [], error: "Couldn't load your scheduled jobs. Check your signal and try again." };
+    return { linked: d.linked !== false, jobs: d.jobs, error: d.error, from: d.from, to: d.to, offline: r.headers.get("x-offline-copy") === "1" };
+  } catch {
+    return { linked: true, jobs: [], error: "Couldn't reach the server. Check your signal and try again." };
+  }
+}
 
 async function warm(url: string): Promise<boolean> {
   try {
@@ -198,7 +212,9 @@ export async function downloadForOffline(onProgress?: (msg: string) => void): Pr
   let files = 0;
   const seen = new Set<string>();
   say("Your jobs…");
-  const mine = (await fetch("/api/site?op=my-jobs").then((r) => (r.ok ? r.json() : { jobs: [] })).catch(() => ({ jobs: [] }))) as { jobs: { uuid: string; jobNumber: string; address: string; start?: string }[] };
+  // Fresh from the server (never the old cached copy), scheduled-to-me only, today + upcoming.
+  const raw = (await fetch("/api/site?op=my-jobs", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as MyJobsPayload | null;
+  const mine = freshMyJobs(raw) || { jobs: [], linked: raw?.linked };
   for (const j of mine.jobs) {
     say(`Job ${j.jobNumber}…`);
     const b = (await fetch(`/api/site?op=brief&job=${encodeURIComponent(j.uuid)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { brief?: { attachments: { uuid: string; kind?: string }[]; design?: { pylon?: { snapshotUrl?: string } | null } } } | null;
@@ -219,14 +235,19 @@ export async function downloadForOffline(onProgress?: (msg: string) => void): Pr
   if (content) await kvSet("site-content", content);
   for (const p of ["/home", "/jobs", "/time", "/stock", "/stock/used", "/stock/count", "/stock/find", "/stock/reminders", "/stock/wholesaler", "/handbook", "/guides", "/guides/fault", "/guides/models", "/guides/commissioning", "/guides/stop-work", "/guides/support", "/offline"]) await warmPage(p, seen);
   for (const p of hbk.pages) await warmPage(`/handbook/${p.slug}`, seen);
-  const status: OfflineStatus = { at: new Date().toISOString(), jobs: mine.jobs.map((j) => ({ uuid: j.uuid, jobNumber: j.jobNumber, address: j.address, start: j.start })), files, pages: seen.size };
+  const status: OfflineStatus = { at: new Date().toISOString(), rule: MY_JOBS_RULE, linked: mine.linked !== false, jobs: mine.jobs.map((j) => ({ uuid: j.uuid, jobNumber: j.jobNumber, address: j.address, start: j.start, day: j.day, done: j.done })), files, pages: seen.size };
   await kvSet("offline-status", status);
   say("Done");
   return status;
 }
 
-export async function offlineStatus(): Promise<OfflineStatus | undefined> {
-  return kvGet<OfflineStatus>("offline-status");
+/** The saved offline list, re-validated: a copy saved under an older "My jobs" rule is flagged stale; past days are dropped. */
+export async function offlineStatus(): Promise<(OfflineStatus & { stale?: boolean }) | undefined> {
+  const s = await kvGet<OfflineStatus>("offline-status");
+  if (!s) return s;
+  if (s.rule !== MY_JOBS_RULE) return { ...s, jobs: [], stale: true };
+  const ok = freshMyJobs({ rule: s.rule, jobs: s.jobs });
+  return { ...s, jobs: ok ? ok.jobs : [] };
 }
 
 /** Sign-out: forget this person's offline copies. */

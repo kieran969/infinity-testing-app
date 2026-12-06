@@ -1,6 +1,7 @@
 "use client";
 
-import { clearOffline } from "@/lib/client/site";
+import { clearOffline, loadMyJobs } from "@/lib/client/site";
+import { NOT_LINKED } from "@/lib/site/myjobs-rule";
 import { useEffect, useRef, useState } from "react";
 import { clearStaffCache } from "@/lib/client/staff";
 import Link from "next/link";
@@ -21,33 +22,68 @@ type Job = {
 const GO: Record<string, string> = { brief: "Job brief", variation: "Variation", layout: "Panel layout change", stuck: "I'm stuck" };
 const FORM: Record<string, string> = { "take5-solar": "Take 5", "take5-pfm": "Take 5 (PFM)", "solar-testing": "Test sheet", "solar-report": "Solar report", "warranty-claim": "Warranty claim", "noc-esc": "NOC / ESC" };
 
-/** Jobs scheduled to me today and this week (ServiceM8), shown above the search. */
+type Mine = Job & { start?: string; end?: string; day?: string; today?: boolean; done?: boolean };
+
+const dayLabel = (day: string, today: boolean) =>
+  today ? "Today" : new Date(`${day}T12:00:00+08:00`).toLocaleDateString("en-AU", { timeZone: "Australia/Perth", weekday: "long", day: "numeric", month: "short" });
+const hm = (t?: string) => (t ? new Date(t.replace(" ", "T") + "+08:00").toLocaleTimeString("en-AU", { timeZone: "Australia/Perth", hour: "numeric", minute: "2-digit" }) : "");
+
+/** My jobs: ONLY what ServiceM8 has scheduled to me, today + upcoming. Never other people's jobs, never past days. */
 function MyJobs({ hrefFor }: { hrefFor: (uuid: string) => string }) {
-  const [jobs, setJobs] = useState<(Job & { start?: string })[] | null>(null);
+  const [state, setState] = useState<{ linked: boolean; jobs: Mine[]; error?: string; offline?: boolean } | null>(null);
+  const [tick, setTick] = useState(0);
   useEffect(() => {
-    fetch("/api/site?op=my-jobs")
-      .then((r) => (r.ok ? r.json() : { jobs: [] }))
-      .then((d) => setJobs(d.jobs || []))
-      .catch(() => setJobs([]));
-  }, []);
-  if (!jobs?.length) return null;
+    setState(null);
+    loadMyJobs().then((d) => setState(d as { linked: boolean; jobs: Mine[]; error?: string; offline?: boolean }));
+  }, [tick]);
+  const days = state ? [...new Set(state.jobs.map((j) => j.day || ""))] : [];
   return (
-    <section className="mb-4" data-testid="my-jobs">
-      <h2 className="font-bold">My jobs (scheduled)</h2>
-      <ul className="mt-2 space-y-2">
-        {jobs.map((j) => (
-          <li key={j.uuid}>
-            <Link href={hrefFor(j.uuid)} className="block bg-sun/30 border-2 border-ink p-3" data-testid={`my-job-${j.jobNumber}`}>
-              <span className="flex justify-between gap-2 font-bold">
-                <span>{j.jobNumber}</span>
-                <span className="text-xs">{j.start ? new Date(j.start.replace(" ", "T") + "+08:00").toLocaleString("en-AU", { timeZone: "Australia/Perth", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : ""}</span>
-              </span>
-              <span className="block text-sm">{j.companyName}</span>
-              <span className="block text-xs text-muted">{j.address}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
+    <section className="mb-6" data-testid="my-jobs">
+      <h2 className="text-2xl font-bold">My jobs</h2>
+      <p className="text-xs text-muted" data-testid="my-jobs-rule">Scheduled to you in ServiceM8 · today and the next 7 days</p>
+      {!state && <p className="mt-2" aria-live="polite">Loading your scheduled jobs…</p>}
+      {state && !state.linked && (
+        <p className="mt-2 p-3 border-2 border-ink bg-sun/30 font-bold" role="status" data-testid="my-jobs-not-linked">
+          {NOT_LINKED}
+        </p>
+      )}
+      {state?.linked && state.error && (
+        <div className="mt-2 border-2 border-danger p-3" role="alert" data-testid="my-jobs-error">
+          <p className="font-bold text-danger">{state.error}</p>
+          <button type="button" className="mt-1 font-bold underline" onClick={() => setTick((t) => t + 1)}>Try again</button>
+        </div>
+      )}
+      {state?.linked && !state.error && state.jobs.length === 0 && (
+        <p className="mt-2 font-bold" data-testid="my-jobs-empty">Nothing scheduled to you today or in the next 7 days. Ask the office if that looks wrong.</p>
+      )}
+      {state?.offline && state.jobs.length > 0 && <p className="mt-1 text-xs font-bold">No signal: showing your saved list.</p>}
+      {days.map((day) => {
+        const list = state!.jobs.filter((j) => (j.day || "") === day);
+        return (
+          <div key={day} className="mt-3" data-testid={`my-jobs-day-${day}`}>
+            <h3 className="font-bold text-sm uppercase tracking-wide">{dayLabel(day, !!list[0]?.today)}</h3>
+            <ul className="mt-1 space-y-2">
+              {list.map((j) => {
+                const carried = !!j.start && j.start.slice(0, 10) < day;
+                return (
+                  <li key={j.uuid}>
+                    <Link href={hrefFor(j.uuid)} className={`block border-2 border-ink p-3 ${j.done ? "bg-white opacity-70" : "bg-sun/30"}`} data-testid={`my-job-${j.jobNumber}`}>
+                      <span className="flex justify-between gap-2 font-bold">
+                        <span>{j.jobNumber}</span>
+                        <span className="text-xs">
+                          {j.done ? <span className="bg-ok text-white px-2 py-0.5" data-testid={`my-job-done-${j.jobNumber}`}>✓ Done</span> : carried ? "Multi-day, continues" : `${hm(j.start)}–${hm(j.end)}`}
+                        </span>
+                      </span>
+                      <span className="block text-sm">{j.companyName}</span>
+                      <span className="block text-xs text-muted">{j.address}</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        );
+      })}
     </section>
   );
 }
@@ -69,7 +105,8 @@ export default function JobsPage() {
   const [mode, setMode] = useState("");
   const [error, setError] = useState("");
   const [warning, setWarning] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [searched, setSearched] = useState(false);
   // Van links only for staff with a vehicle assigned server-side; office still gets Stock.
   const [vanLinks, setVanLinks] = useState<{ vehicle: boolean; office: boolean } | null>(null);
   useEffect(() => {
@@ -83,6 +120,7 @@ export default function JobsPage() {
 
   async function load(query = q) {
     const id = ++latest.current;
+    setSearched(true);
     setLoading(true);
     setError("");
     try {
@@ -116,9 +154,19 @@ export default function JobsPage() {
   }
 
   useEffect(() => {
+    // "Find any job" only searches once you type: no default list under My jobs (it used to show every open work order).
     if (first.current) {
       first.current = false;
-      load("");
+      return;
+    }
+    if (!q.trim()) {
+      latest.current++;
+      setJobs([]);
+      setTotal(0);
+      setError("");
+      setLoading(false);
+      setSearched(false);
+      setShownFor("");
       return;
     }
     const timer = setTimeout(() => load(q), 350);
@@ -144,8 +192,8 @@ export default function JobsPage() {
         )}
         {!go && !form && vanLinks?.vehicle && <Link href="/stock/used" className="mb-4 tap grid place-items-center bg-ink text-sun font-bold text-xl min-h-14 border-2 border-ink" data-testid="used-stock-button">➖ Used stock (mark it off)</Link>}
         <MyJobs hrefFor={hrefFor} />
-        <div className="flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold">Pick a job</h1>
+        <div className="flex items-center justify-between gap-3 border-t-2 border-ink pt-4" data-testid="find-any-job-section">
+          <h1 className="text-xl font-bold" data-testid="find-any-job">🔎 Find any job</h1>
           <button
             type="button"
             className="text-sm font-bold underline"
@@ -159,6 +207,7 @@ export default function JobsPage() {
             Sign out
           </button>
         </div>
+        <p className="text-sm text-muted mt-1" data-testid="find-any-job-note">Searches every ServiceM8 job, not just yours. These are not your scheduled jobs.</p>
         {mode === "mock" && <p className="text-sm text-muted mt-1">Mock ServiceM8. Fictional sample jobs only.</p>}
         <form
           className="mt-4 flex gap-2"
@@ -191,14 +240,19 @@ export default function JobsPage() {
           </div>
         )}
         {warning && !error && <p className="mt-3 text-sm font-bold">{warning}</p>}
-        {loading && <p className="mt-4" aria-live="polite">{q.trim() ? `Searching for “${q.trim()}”…` : "Loading jobs…"}</p>}
+        {loading && <p className="mt-4" aria-live="polite">{q.trim() ? `Searching for “${q.trim()}”…` : "Loading open work orders…"}</p>}
+        {!searched && !loading && (
+          <button type="button" className="mt-3 text-sm font-bold underline" data-testid="list-open-work-orders" onClick={() => load("")}>
+            Or list all open work orders (everyone&apos;s)
+          </button>
+        )}
         {!loading && !error && jobs.length > 0 && (
           <p className="mt-3 text-sm text-muted" data-testid="job-search-count">
             {shownFor
               ? total > jobs.length
                 ? `Top ${jobs.length} of ${total} jobs matching “${shownFor}”`
                 : `${total} job${total === 1 ? "" : "s"} matching “${shownFor}”`
-              : `${total} open work order${total === 1 ? "" : "s"}. Search finds any job, including completed ones.`}
+              : `${total} open work order${total === 1 ? "" : "s"} (all staff, not just yours). Search finds any job, including completed ones.`}
           </p>
         )}
         <ul className="mt-4 space-y-3">
@@ -221,7 +275,7 @@ export default function JobsPage() {
             </li>
           ))}
         </ul>
-        {!loading && !error && jobs.length === 0 && (
+        {searched && !loading && !error && jobs.length === 0 && (
           <p className="mt-6 font-bold" data-testid="job-search-empty">
             {shownFor ? `No jobs found for “${shownFor}”. Check the job number, work order, client or street name.` : "No open work orders right now. Search to find any job."}
           </p>

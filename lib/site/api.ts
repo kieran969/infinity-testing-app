@@ -10,7 +10,7 @@ import { ValidationError } from "@/lib/timesheets/types";
 import { buildBrief, type Brief } from "./brief";
 import { readMeterPhoto } from "./prelim";
 import { askFaultAi, readScreen, resetGuidesCache, threadNote, warrantyPrefill } from "./fault-ai";
-import { myJobUuids } from "./myjobs";
+import { myJobs } from "./myjobs";
 import { site } from "./store";
 import type { StuckThread, Variation } from "./types";
 import { writeBack } from "./writeback";
@@ -129,15 +129,9 @@ export async function staffGet(s: Session, op: string, q: URLSearchParams): Prom
       const set = await site("getSettings");
       return { brief, exportPolicy: set.exportLimitText, officePhone: set.officePhone };
     }
-    case "my-jobs": {
-      const rows = await myJobUuids(s.staffId);
-      const jobs = [];
-      for (const r of rows) {
-        const job = await getJob(r.uuid).catch(() => null);
-        if (job) jobs.push({ ...job, start: r.start });
-      }
-      return { jobs };
-    }
+    case "my-jobs":
+      // ONLY active scheduled ServiceM8 activities for this person, today + 7 days. Never other jobs as a fallback.
+      return { ...(await myJobs(s.staffId)), staffId: s.staffId };
     case "var-items":
       return { items: await site("listVarItems") };
     case "job": {
