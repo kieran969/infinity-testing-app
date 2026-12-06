@@ -217,7 +217,7 @@ export async function downloadForOffline(onProgress?: (msg: string) => void): Pr
   for (const u of ["/api/site?op=content", "/api/site?op=var-items", "/api/site?op=home", "/api/site?op=threads", "/api/stock?op=me", "/api/me", "/api/staff"]) await warm(u);
   const content = await fetch("/api/site?op=content").then((r) => (r.ok ? r.json() : null)).catch(() => null);
   if (content) await kvSet("site-content", content);
-  for (const p of ["/home", "/jobs", "/time", "/stock", "/stock/used", "/stock/count", "/stock/find", "/handbook", "/guides", "/guides/fault", "/guides/commissioning", "/guides/stop-work", "/guides/support", "/offline"]) await warmPage(p, seen);
+  for (const p of ["/home", "/jobs", "/time", "/stock", "/stock/used", "/stock/count", "/stock/find", "/handbook", "/guides", "/guides/fault", "/guides/models", "/guides/commissioning", "/guides/stop-work", "/guides/support", "/offline"]) await warmPage(p, seen);
   for (const p of hbk.pages) await warmPage(`/handbook/${p.slug}`, seen);
   const status: OfflineStatus = { at: new Date().toISOString(), jobs: mine.jobs.map((j) => ({ uuid: j.uuid, jobNumber: j.jobNumber, address: j.address, start: j.start })), files, pages: seen.size };
   await kvSet("offline-status", status);

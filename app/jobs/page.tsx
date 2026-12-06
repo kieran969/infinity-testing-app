@@ -70,6 +70,14 @@ export default function JobsPage() {
   const [error, setError] = useState("");
   const [warning, setWarning] = useState("");
   const [loading, setLoading] = useState(true);
+  // Van links only for staff with a vehicle assigned server-side; office still gets Stock.
+  const [vanLinks, setVanLinks] = useState<{ vehicle: boolean; office: boolean } | null>(null);
+  useEffect(() => {
+    fetch("/api/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((m: { vehicle?: unknown; role?: string } | null) => m && setVanLinks({ vehicle: !!m.vehicle, office: m.role === "admin" }))
+      .catch(() => undefined);
+  }, []);
   const latest = useRef(0);
   const first = useRef(true);
 
@@ -124,7 +132,7 @@ export default function JobsPage() {
       <nav className="bg-white border-b border-black/10 px-3 py-2 flex gap-2 text-sm font-bold" data-testid="time-nav">
         <Link href="/time" className="flex-1 text-center py-2 bg-sun">⏱ Timesheet</Link>
         <Link href="/time/leave" className="flex-1 text-center py-2 border-2 border-ink">Leave</Link>
-        <Link href="/stock" className="flex-1 text-center py-2 border-2 border-ink" data-testid="stock-link">My van</Link>
+        {(vanLinks?.vehicle || vanLinks?.office) && <Link href="/stock" className="flex-1 text-center py-2 border-2 border-ink" data-testid="stock-link">{vanLinks.vehicle ? "My van" : "Stock"}</Link>}
         <Link href="/handbook" className="flex-1 text-center py-2 border-2 border-ink" data-testid="handbook-link">Handbook</Link>
         <Link href="/admin" className="flex-1 text-center py-2 border-2 border-ink">Office</Link>
       </nav>
@@ -134,7 +142,7 @@ export default function JobsPage() {
             Pick the job for: {GO[go] || FORM[form]}
           </p>
         )}
-        {!go && !form && <Link href="/stock/used" className="mb-4 tap grid place-items-center bg-ink text-sun font-bold text-xl min-h-14 border-2 border-ink" data-testid="used-stock-button">➖ Used stock (mark it off)</Link>}
+        {!go && !form && vanLinks?.vehicle && <Link href="/stock/used" className="mb-4 tap grid place-items-center bg-ink text-sun font-bold text-xl min-h-14 border-2 border-ink" data-testid="used-stock-button">➖ Used stock (mark it off)</Link>}
         <MyJobs hrefFor={hrefFor} />
         <div className="flex items-center justify-between gap-3">
           <h1 className="text-2xl font-bold">Pick a job</h1>

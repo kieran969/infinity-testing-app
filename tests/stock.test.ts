@@ -14,6 +14,7 @@ import { SUGGESTED_VAN_KIT } from "@/config/stock/van-kit";
 import { GET as staffGET, POST as staffPOST } from "@/app/api/stock/route";
 import { GET as adminGET, POST as adminPOST } from "@/app/api/admin/stock/route";
 import { GET as fileGET } from "@/app/api/admin/stock/file/route";
+import { GET as meGET } from "@/app/api/me/route";
 
 function sqlite(): SqlLike {
   const db = new DatabaseSync(":memory:");
@@ -350,6 +351,37 @@ describe("access", () => {
     expect((await staffPOST(post(S, staff(), { op: "confirm-transfer", id: t.id, clientId: "t1" }))).status).toBe(200);
     const pars = await fileGET(new Request(`${A}/file?kind=pars-csv`, { headers: admin() }));
     expect(await pars.text()).toContain("Van 1");
+  });
+});
+
+describe("no truck prompt for non-drivers", () => {
+  it("only staff with a vehicle assigned server-side get one; nobody else is asked to pick", async () => {
+    const v = van("sam-example");
+    // driver: auto-linked, no choice needed
+    const meDriver = await (await meGET(new Request("http://x/api/me", { headers: staff() }))).json();
+    expect(meDriver.vehicle).toEqual({ id: v.id, name: "Van 1" });
+    const stockDriver = await (await staffGET(new Request(`${S}?op=me`, { headers: staff() }))).json();
+    expect(stockDriver.van.id).toBe(v.id);
+    expect(stockDriver.vans).toEqual([]);
+    // non-driver tech: no vehicle, no error, no picker list
+    const meOther = await (await meGET(new Request("http://x/api/me", { headers: other() }))).json();
+    expect(meOther.vehicle).toBeNull();
+    const r = await staffGET(new Request(`${S}?op=me`, { headers: other() }));
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ van: null, vans: [], admin: false });
+    // non-driver office user: no vehicle, but can view any van or the workshop on request
+    const meAdmin = await (await meGET(new Request("http://x/api/me", { headers: admin() }))).json();
+    expect(meAdmin.vehicle).toBeNull();
+    const a = await (await staffGET(new Request(`${S}?op=me`, { headers: admin() }))).json();
+    expect(a.van).toBeNull();
+    expect(a.ownVan).toBeNull();
+    expect(a.vans.map((l: { id: string }) => l.id)).toEqual(expect.arrayContaining([v.id, WORKSHOP_ID]));
+    const ws = await (await staffGET(new Request(`${S}?op=me&location=${WORKSHOP_ID}`, { headers: admin() }))).json();
+    expect(ws.van.id).toBe(WORKSHOP_ID);
+    // office reassigns the vehicle server-side: the old driver loses it, the new one is linked
+    core.saveLocation({ id: v.id, name: "Van 1", staffId: "alex-sample" });
+    expect((await (await meGET(new Request("http://x/api/me", { headers: other() }))).json()).vehicle?.id).toBe(v.id);
+    expect((await (await meGET(new Request("http://x/api/me", { headers: staff() }))).json()).vehicle).toBeNull();
   });
 });
 

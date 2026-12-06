@@ -22,8 +22,15 @@ export type TreeNode = { id: string; text: string; options: { label: string; nex
 export type DecisionTree = { id: string; title: string; start: string; nodes: Record<string, TreeNode>; file: string; intro?: string; sources?: Link[] };
 export type CommStep = { step: string; detail: string; sources?: Link[] };
 export type Commissioning = { id: string; brand: string; models: string; app: string; wa: CommStep[]; waRegion: string; gridCode: string; brandSteps: CommStep[]; toConfirm: string[]; sources: Link[]; disclaimer: string; file: string };
+/** A model Infinity buys (models.json): manual links, how well the saved codes cover it, its commissioning page. */
+export type ModelEntry = {
+  brand: string; model: string; category: string; sku: string; manuals: Link[];
+  /** yes = codes/commissioning from this exact manual; partial = some; no = manual link only. */
+  coverage: "yes" | "partial" | "no"; commissioning: string; note: string;
+};
 export type Guides = {
-  support: SupportContact[]; faults: FaultEntry[]; guides: Guide[]; trees: DecisionTree[]; files: string[];
+  support: SupportContact[];
+  models: ModelEntry[]; faults: FaultEntry[]; guides: Guide[]; trees: DecisionTree[]; files: string[];
   commissioning: Commissioning[];
   /** Leaf action labels for the stop-work trees (stop, photograph, raise_variation, im_stuck, ...). */
   actions: Record<string, string>;
@@ -182,8 +189,68 @@ function guidesFrom(json: unknown, file: string, kind: Guide["kind"]): Guide[] {
   }).filter((g) => g.md);
 }
 
+const MODEL_KEEP = ["brand", "model", "category", "supplier_sku", "manuals", "fault_codes", "commissioning_page", "note"];
+const isModelsFile = (name: string) => /(^|\/)models?\.json$/i.test(name);
+
+/** The phones only need what a tech uses (model, manuals, coverage): purchase quantities, dates and suppliers stay on the server. */
+export function slimContentFile(f: ContentFile): ContentFile {
+  if (!isModelsFile(f.name)) return f;
+  try {
+    const j = JSON.parse(f.body) as { meta?: Record<string, unknown>; models?: Record<string, unknown>[] };
+    const models = (j.models || []).map((m) => Object.fromEntries(MODEL_KEEP.filter((k) => k in m).map((k) => [k, m[k]])));
+    return { name: f.name, body: JSON.stringify({ meta: { coverage_key: j.meta?.coverage_key }, models }) };
+  } catch {
+    return f;
+  }
+}
+
+function modelsFrom(json: unknown): ModelEntry[] {
+  return listOf(json, "models").map((o) => {
+    const cov = pick(o, "fault_codes", "coverage").toLowerCase();
+    const comm = pick(o, "commissioning_page").split("/").pop()?.replace(/\.(json|md)$/, "") || "";
+    return {
+      brand: pick(o, "brand"), model: pick(o, "model"), category: pick(o, "category") || "other", sku: pick(o, "supplier_sku", "sku"),
+      manuals: links(o.manuals), coverage: (cov === "yes" || cov === "partial" ? cov : "no") as ModelEntry["coverage"], commissioning: comm, note: pick(o, "note"),
+    };
+  }).filter((m) => m.brand && m.model);
+}
+
+const brandKey = (b: string) => b.toLowerCase().replace(/[^a-z0-9]/g, "");
+const CATEGORY_LABEL: Record<string, string> = { inverter: "Inverter", battery: "Battery", ev_charger: "EV charger", optimiser: "Optimiser" };
+export const categoryLabel = (c: string) => CATEGORY_LABEL[c] || c.replace(/_/g, " ");
+
+/** Saved fault codes for a model (indexes into g.faults): its brand's group, or the EV-charger group for a charger. */
+export function faultsForModel(g: Guides, m: ModelEntry): number[] {
+  if (m.coverage === "no") return [];
+  const b = brandKey(m.brand);
+  const ev = m.category === "ev_charger";
+  return g.faults
+    .map((f, i) => ({ f, i }))
+    .filter(({ f }) => {
+      const fb = brandKey(f.brand);
+      const evGroup = /^evcharger/.test(fb);
+      if (ev) return evGroup && fb.includes(b);
+      return !evGroup && fb.startsWith(b);
+    })
+    .map(({ i }) => i);
+}
+
+/** Models named in free text (a tech's message, a job description): "SAJ H2-5K-S2", "KH9.9", "E5KS-D22". */
+export function modelsIn(g: Guides, text: string, limit = 3): ModelEntry[] {
+  const T = text.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (T.length < 4) return [];
+  const scored = (g.models || []).map((m) => {
+    const cands = [m.sku, m.model.split(/[\s(]/)[0]].map((c) => c.toLowerCase().replace(/[^a-z0-9]/g, "")).filter((c) => c.length >= 4 && /\d/.test(c));
+    let n = 0;
+    for (const c of cands) for (let k = c.length; k >= Math.min(5, c.length); k--) if (T.includes(c.slice(0, k))) { n = Math.max(n, k); break; }
+    if (n && T.includes(brandKey(m.brand))) n += 2;
+    return { m, n };
+  });
+  return scored.filter((x) => x.n >= 5).sort((a, b) => b.n - a.n).slice(0, limit).map((x) => x.m);
+}
+
 export function parseGuides(files: ContentFile[]): Guides {
-  const out: Guides = { support: [], faults: [], guides: [], trees: [], files: files.map((f) => f.name), commissioning: [], actions: {}, disclaimer: "" };
+  const out: Guides = { support: [], models: [], faults: [], guides: [], trees: [], files: files.map((f) => f.name), commissioning: [], actions: {}, disclaimer: "" };
   const jsonNames = new Set(files.filter((f) => f.name.endsWith(".json")).map((f) => f.name.replace(/\.json$/, "")));
   for (const f of files) {
     const name = f.name.toLowerCase();
@@ -211,6 +278,10 @@ export function parseGuides(files: ContentFile[]): Guides {
       const c = commissioningFrom(json as Record<string, unknown>, f.name);
       out.commissioning.push(c);
       out.guides.push({ id: `commissioning-${c.id}`, brand: c.brand, title: `${c.brand} commissioning`, kind: "commissioning", file: f.name, md: [c.models, c.app, ...c.brandSteps.map((x) => `${x.step}: ${x.detail}`), ...c.wa.map((x) => `${x.step}: ${x.detail}`)].filter(Boolean).join("\n") });
+      continue;
+    }
+    if (isModelsFile(name) || (json && typeof json === "object" && Array.isArray((json as Record<string, unknown>).models))) {
+      out.models.push(...modelsFrom(json));
       continue;
     }
     if (/support|contact/.test(name)) out.support.push(...supportFrom(json, f.name));
@@ -256,7 +327,7 @@ export function codeVariants(code: string): Set<string> {
 
 const words = (t: string) => t.toLowerCase().replace(/[^a-z0-9.+-]+/g, " ").split(" ").filter((w) => w.length > 1);
 
-export type GuideHit = { type: "fault" | "guide" | "tree" | "support"; title: string; brand: string; snippet: string; score: number; ref: string };
+export type GuideHit = { type: "fault" | "guide" | "tree" | "support" | "model"; title: string; brand: string; snippet: string; score: number; ref: string };
 
 /** Offline-friendly search over every guide: exact codes ("F23", "E-102") weigh most, then brand, then words. */
 export function searchGuides(g: Guides, query: string, limit = 12): GuideHit[] {
@@ -283,6 +354,7 @@ export function searchGuides(g: Guides, query: string, limit = 12): GuideHit[] {
   g.faults.forEach((f, i) => hits.push({ type: "fault", title: `${f.brand} ${f.code}${f.title ? `: ${f.title}` : ""}`, brand: f.brand, snippet: f.meaning || f.steps[0] || "", score: score(`${f.brand} ${f.model} ${f.code} ${f.title} ${f.meaning} ${f.steps.join(" ")}`, f.brand, f.code), ref: `fault:${i}` }));
   g.guides.forEach((x) => hits.push({ type: "guide", title: x.title, brand: x.brand, snippet: x.md.replace(/[#*_`>]/g, "").slice(0, 160), score: score(`${x.brand} ${x.title} ${x.md}`, x.brand), ref: `guide:${x.id}` }));
   g.trees.forEach((t) => hits.push({ type: "tree", title: t.title, brand: "", snippet: t.nodes[t.start]?.text || "", score: score(`${t.title} ${Object.values(t.nodes).map((n) => n.text).join(" ")}`, ""), ref: `tree:${t.id}` }));
+  (g.models || []).forEach((m, i) => hits.push({ type: "model", title: `${m.brand} ${m.model}`, brand: m.brand, snippet: `${categoryLabel(m.category)} · ${m.manuals.length} manual(s) · codes: ${m.coverage}`, score: score(`${m.brand} ${m.model} ${m.sku} ${categoryLabel(m.category)} manual`, m.brand) * 0.9, ref: `model:${i}` }));
   g.support.forEach((c) => hits.push({ type: "support", title: `${c.brand} support`, brand: c.brand, snippet: c.phone, score: score(`${c.brand} support phone`, c.brand) * 0.5, ref: `support:${c.brand}` }));
   return hits.filter((h) => h.score > 0).sort((a, b) => b.score - a.score).slice(0, limit);
 }
