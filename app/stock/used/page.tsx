@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { RemindButtons } from "@/components/stock/Remind";
 import { Stepper, VanShell } from "@/components/stock/VanShell";
 import { postJson } from "@/lib/client/fetch";
 import { lastJob, sendStock, type MyVan, type VanPar } from "@/lib/client/stock";
@@ -142,6 +143,7 @@ function Used({ d, reload }: { d: MyVan & { van: NonNullable<MyVan["van"]> }; re
               <Stepper value={qty} onChange={setQty} step={1} />
               <button type="button" onClick={() => qty > 0 && use(open, qty)} className="flex-1 h-12 bg-ink text-sun font-bold" data-testid="used-qty">Used {qty}</button>
             </div>
+            <RemindButtons locationId={d.van.id} itemId={open.itemId} description={open.description} onDone={(m) => { setOpen(null); setToast({ text: `🔔 ${open.description}: ${m}`, restock: "" }); }} />
             <div className="flex justify-between text-sm">
               <button type="button" className="underline" onClick={() => use(open, qty || 1, "found")}>Put back / found {qty || 1}</button>
               <button type="button" className="underline" onClick={() => setOpen(null)}>Cancel</button>

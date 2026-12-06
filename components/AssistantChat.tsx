@@ -304,8 +304,8 @@ export function AssistantChat(props: Props) {
                       </Link>
                     )}
                     {turn.actions?.map((a) => (
-                      <Link key={a.templateId} href={formHref(a.templateId)} className="tap grid place-items-center bg-sun px-3 font-bold" data-testid="ai-open-form" onClick={() => setOpen(false)}>
-                        {props.jobId ? a.label : "Open Warranty Claim form (pick the job)"}
+                      <Link key={a.templateId} href={a.href || formHref(a.templateId)} className="tap grid place-items-center bg-sun px-3 font-bold" data-testid={a.type === "open_link" ? "ai-open-link" : "ai-open-form"} onClick={() => setOpen(false)}>
+                        {a.type === "open_link" || props.jobId ? a.label : "Open Warranty Claim form (pick the job)"}
                       </Link>
                     ))}
                   </div>

@@ -1,12 +1,13 @@
-import { accountById, accounts } from "@/lib/accounts";
+import { accountById, accounts, admins, OFFICE } from "@/lib/accounts";
 import type { Session } from "@/lib/auth";
 import { notifyAdmins } from "@/lib/push/notify";
 import { addDays, perthDay } from "@/lib/timesheets/time";
 import { ValidationError } from "@/lib/timesheets/types";
 import { WORKSHOP_ID } from "./core";
-import { runMorningPickList, runStockReminder, syncUsage } from "./flow";
+import { buildPickList } from "./wholesaler";
+import { runMorningPickList, runRestockReminders, runStockReminder, syncUsage } from "./flow";
 import { st } from "./store";
-import type { Location, ParRow, Tool } from "./types";
+import type { Location, ParRow, RestockReminder, Tool } from "./types";
 import { VAN_CHECKLIST } from "./types";
 
 /**
@@ -74,14 +75,77 @@ export async function staffGet(s: Session, op: string, q: URLSearchParams): Prom
       frequent: await st("frequentItems", loc.id, 8),
       tomorrow: (pick.vans.find((v) => v.locationId === loc.id)?.lines || []).map((l) => ({ itemId: l.itemId, description: l.description, unit: l.unit, need: l.need })),
       checklist: VAN_CHECKLIST,
+      reminders: (await st("listReminders", { locationId: loc.id })).map(staffReminder),
     };
+  }
+  if (op === "reminders") {
+    const own = await st("vanFor", s.staffId);
+    const scope = isAdmin(s) ? undefined : own ? [own.id] : [];
+    const active = await st("listReminders", { locationIds: scope });
+    const closed = await st("listReminders", { locationIds: scope, status: "closed", limit: 15 });
+    const set = await st("getRestockSettings");
+    return {
+      admin: isAdmin(s),
+      van: own ? { id: own.id, name: own.name } : null,
+      reminders: active.map(staffReminder),
+      closed: closed.map(staffReminder),
+      schedule: { enabled: set.enabled, intervalHours: set.intervalHours, startHour: set.startHour, endHour: set.endHour, days: set.days },
+    };
+  }
+  if (op === "wholesaler") return buildPickList(s.staffId, { ai: q.get("ai") !== "0" });
+  if (op === "reminder-count") {
+    const own = await st("vanFor", s.staffId);
+    return { open: await st("reminderCount", isAdmin(s) ? null : own ? [own.id] : []) };
   }
   throw Object.assign(new Error("Unknown request."), { status: 400 });
 }
 
+/** What the phone sees of a reminder: who did what, no prices. */
+export function staffReminder(r: RestockReminder) {
+  const who = (id: string | null) => (!id ? "" : id.startsWith("office:") ? id.slice(7) : id.startsWith("auto:") ? "auto" : accountById(id)?.name || "");
+  return { ...r, createdByName: who(r.createdBy), resolvedByName: who(r.resolvedBy), driverName: r.driverId ? accountById(r.driverId)?.name || "" : "" };
+}
+
+/** Push anyone who now has a new reminder (inside the office window). Never fails the request. */
+async function pushRestock(): Promise<void> {
+  await st("clockNow").then((t) => runRestockReminders(new Date(t))).catch(() => undefined);
+}
+
+/** A reminder for a van: that van's driver or the office. The workshop: anyone may raise; the office resolves. */
+async function reminderLocation(s: Session, requested: unknown): Promise<Location> {
+  if (requested === WORKSHOP_ID) return st("getLocation", WORKSHOP_ID);
+  return locationFor(s, requested);
+}
+
 export async function staffPost(s: Session, op: string, b: Body): Promise<unknown> {
   const actor = actorOf(s);
+  const out = await staffPostInner(s, op, b, actor);
+  // Stock moves can raise or close reminders (hit 0 / below min / restocked): push whoever has something new.
+  if (["count", "adjust", "confirm-transfer", "pending", "remind"].includes(op)) await pushRestock();
+  return out;
+}
+
+async function staffPostInner(s: Session, op: string, b: Body, actor: string): Promise<unknown> {
   switch (op) {
+    case "grabbed": {
+      const loc = await locationFor(s, b.locationId);
+      return st("receivePurchase", { locationId: loc.id, lines: (b.lines as { itemId: string; qty: number }[]) || [], note: "wholesaler pick list", clientId: b.clientId as string, at: b.at as string }, actor);
+    }
+    case "remind": {
+      const loc = await reminderLocation(s, b.locationId);
+      const r = await st("raiseReminder", { locationId: loc.id, itemId: String(b.itemId || ""), kind: b.kind === "low" ? "low" : "out", note: (b.note as string) || "", clientId: b.clientId as string }, actor);
+      return staffReminder(r);
+    }
+    case "resolve-reminder": {
+      const r = await st("getReminder", String(b.id || ""));
+      if (!isAdmin(s)) {
+        const own = await st("vanFor", s.staffId);
+        if (!own || own.id !== r.locationId) throw Object.assign(new Error("Only the van's driver or the office can close this one."), { status: 403 });
+      }
+      const action = b.action === "ordered" ? "ordered" : b.action === "cancel" && isAdmin(s) ? "cancel" : "restocked";
+      const qty = b.qty == null || b.qty === "" ? null : Number(b.qty);
+      return staffReminder(await st("resolveReminder", r.id, { action, qty, until: b.until as string, clientId: b.clientId as string }, actor));
+    }
     case "count": {
       const loc = await locationFor(s, b.locationId);
       const r = await st("submitCount", { locationId: loc.id, counts: b.counts as { itemId: string; qty: number }[], signedName: String(b.signedName || ""), clientId: b.clientId as string, at: b.at as string }, actor);
@@ -203,6 +267,18 @@ export async function adminGet(s: Session, op: string, q: URLSearchParams): Prom
       return st("pickList");
     case "pick-preview":
       return runMorningPickList(new Date(), { dryRun: true, force: true });
+    case "job-kits":
+      return { kits: await st("getJobKits"), settings: await st("getWholesalerSettings") };
+    case "restock-settings":
+      return { settings: await st("getRestockSettings"), office: [...admins(), OFFICE].map((a) => ({ id: a.id, name: a.name })) };
+    case "restock-preview": {
+      // Dry run only. ?at= previews another time (e.g. the next weekday 9 am) for the office settings page.
+      const at = q.get("at");
+      const r = await runRestockReminders(at && !Number.isNaN(Date.parse(at)) ? new Date(at) : new Date(), { dryRun: true });
+      return { ...r, pushes: r.pushes.map((p) => ({ ...p, name: accountById(p.staffId)?.name || (p.staffId === OFFICE.id ? OFFICE.name : p.staffId) })) };
+    }
+    case "reminders":
+      return { reminders: (await st("listReminders", { status: "active" })).map(staffReminder), closed: (await st("listReminders", { status: "closed", limit: 30 })).map(staffReminder) };
     case "reminder-preview":
       return runStockReminder(new Date(), { dryRun: true, force: true });
   }
@@ -241,6 +317,10 @@ export async function adminPost(s: Session, op: string, b: Body): Promise<unknow
       return st("saveSupplier", b as never);
     case "settings":
       return st("saveSettings", b as never);
+    case "restock-settings":
+      return st("saveRestockSettings", b.settings as never);
+    case "job-kits":
+      return { kits: b.reset ? await st("saveJobKits", null) : b.kits ? await st("saveJobKits", b.kits as never) : await st("getJobKits"), settings: b.settings ? await st("saveWholesalerSettings", b.settings as never) : await st("getWholesalerSettings") };
     case "map":
       return st("mapMaterial", String(b.key), String(b.itemId), actor);
     case "ignore-unmatched":

@@ -76,6 +76,17 @@ export const MOCK_JOBS: JobRecord[] = [
   },
 ];
 
+// Synthetic EV charger job for the wholesaler pick list demo.
+MOCK_JOBS.push({
+  uuid: "job-10530",
+  jobNumber: "10530",
+  status: "Work Order",
+  address: "11 Grevillea Close, Yangebup WA 6164",
+  description: "EV charger install. Tesla Wall Connector Gen 3, 7 kW single phase, garage wall. Approx 18 m run from the main switchboard. Customer supplies the charger.",
+  companyName: "Sample: Grevillea Close Residence",
+  companyUuid: "co-grevillea",
+});
+
 export const MOCK_NOTES: Record<string, NoteRecord[]> = {
   "job-10482": [
     {
@@ -113,9 +124,47 @@ export const MOCK_ATTACHMENTS: Record<string, AttachmentRecord[]> = {
     { uuid: "att-inv-labels", name: "inverter-labels.png", fileType: "png", contentType: "image/png" },
     { uuid: "att-bat-labels", name: "battery-labels.png", fileType: "png", contentType: "image/png" },
     { uuid: "att-sw-labels", name: "switchboard-labels.png", fileType: "png", contentType: "image/png" },
+    { uuid: "att-prelim", name: "Western Power Preliminary Approval EG.pdf", fileType: "pdf", contentType: "application/pdf", kind: "pdf" },
+    { uuid: "att-proposal", name: "Signed Proposal.pdf", fileType: "pdf", contentType: "application/pdf", kind: "pdf" },
+    { uuid: "att-bill", name: "Synergy bill.pdf", fileType: "pdf", contentType: "application/pdf", kind: "pdf" },
   ],
   "job-10490": [],
-  "job-10502": [],
+  "job-10502": [{ uuid: "att-prelim-2", name: "Synergy DER approval email.eml", fileType: "eml", contentType: "message/rfc822", kind: "other" }],
+};
+
+/** Synthetic transcriptions of the sample approval / proposal documents (what the AI read returns). Not real data. */
+export const MOCK_DOC_LINES: Record<string, { kind: "prelim" | "proposal" | "bill" | "other"; lines: string[] }> = {
+  "att-prelim": {
+    kind: "prelim",
+    // Same layout as Western Power's approval email; every value is made up.
+    lines: [
+      "Subject: Embedded Generation Application: Preliminary Approval - EG-2026000104821",
+      "Date: 12 November 2026",
+      "EGA tracking code: EG-2026000104821",
+      "Approval expires on: 12/05/2027",
+      "Energy Source: PV kW 6.600",
+      "Emergency solar management solution: Cloud",
+      "Total inverter kVA: 6.000",
+      "New : Fronius : Primo GEN24 6.0 Plus : 6.000kVA : 1ph : Multiple Mode Inverter - PV and Battery : Quantity 1",
+      "New : BYD : Battery-Box Premium HVS 10.2 : external : 10.240kWh : Quantity 1",
+      "Battery configuration to cover consumer load: Partial",
+      "System is always to be configured to limit total export to maximum 5 kW.",
+      "During installation and commissioning, installers must set the inverter energy system to a locally applied export limit of 1.5 kW. Do not configure the inverter with the Approved Export Limit (AEL) or any interim export value at this stage.",
+    ],
+  },
+  "att-bill": { kind: "bill", lines: ["NMI: 80012345672", "Your usage summary for meter number: 0512345678"] },
+  "att-proposal": { kind: "proposal", lines: ["Inverter: Fronius Primo GEN24 6.0 Plus, 6.0 kW", "Battery: BYD Battery-Box Premium HVS 10.2, 10.24 kWh", "NMI: 80012345672"] },
+  "att-prelim-2": {
+    kind: "prelim",
+    lines: [
+      "Synergy: preliminary approval for your embedded generation application",
+      "Reference: DER-889102",
+      "NMI 8001555098",
+      "Approved inverter capacity 10 kW, single phase",
+      "Export limit: 1.5 kW",
+      "The system must be capable of remote management (emergency backstop).",
+    ],
+  },
 };
 
 export function attachmentFile(uuid: string): string | undefined {

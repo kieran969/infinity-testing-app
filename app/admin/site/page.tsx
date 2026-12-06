@@ -167,6 +167,7 @@ function Settings({ s, save }: { s: SiteSettings; save: (b: Record<string, unkno
   const [lines, setLines] = useState(s.lineItems);
   const [wait, setWait] = useState(String(s.noShowWaitMin));
   const [exp, setExp] = useState(s.exportLimitText);
+  const [phone, setPhone] = useState(s.officePhone || "");
   return (
     <section className="space-y-4" data-testid="site-settings">
       <div className={card}>
@@ -187,8 +188,13 @@ function Settings({ s, save }: { s: SiteSettings; save: (b: Record<string, unkno
         <label className="block mt-3 text-sm">Export-limit wording (commissioning guides, job brief, I'm stuck AI)
           <textarea className="w-full border-2 border-ink p-2 mt-1 min-h-28" value={exp} onChange={(e) => setExp(e.target.value)} data-testid="set-export" />
         </label>
+        <label className="block mt-3 text-sm">Office phone (tap-to-call on the job brief when a job has no prelim approval)
+          <input className="w-full border-2 border-ink p-2 mt-1" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} data-testid="set-office-phone" />
+        </label>
+        <p className="text-xs text-muted">Blank = the brief shows "Ask the office" (I'm stuck) instead of a call button.</p>
+        <p className="text-xs text-muted mt-1">"Meter number confirmed on site" notes go to ServiceM8 only through the write-back switch above (dry run while it's off).</p>
       </div>
-      <button type="button" className={btnSun} onClick={() => save({ liveWriteback: live, liveJobs: jobs, lineItems: lines, noShowWaitMin: Number(wait), exportLimitText: exp })} data-testid="set-save">Save settings</button>
+      <button type="button" className={btnSun} onClick={() => save({ liveWriteback: live, liveJobs: jobs, lineItems: lines, noShowWaitMin: Number(wait), exportLimitText: exp, officePhone: phone })} data-testid="set-save">Save settings</button>
     </section>
   );
 }

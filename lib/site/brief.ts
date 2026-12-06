@@ -2,6 +2,8 @@ import { serviceMode } from "@/lib/mode";
 import { getJob, getJobContact, listAttachments, listNotes, sm8 } from "@/lib/servicem8/client";
 import type { AttachmentRecord, JobRecord, NoteRecord } from "@/lib/servicem8/types";
 import { findPylonDesign, pylonEnabled, type PylonDesign } from "./pylon";
+import { DEFAULT_EXPORT_KW, fileKind, findPrelim, isBillName, isPrelimName, isProposalName, NO_PRELIM_TEXT, readDocument, siteIds, type DocRead, type MeterConfirm, type PrelimInfo, type SiteIdsInfo, type Src } from "./prelim";
+import { site } from "./store";
 
 /**
  * Full job brief, read-only from ServiceM8 (the master record). Nothing here is stored server-side;
@@ -20,8 +22,68 @@ export type Brief = {
   attachments: BriefAttachment[];
   materials: Material[];
   design: { pylon: PylonDesign | null; pylonApi: boolean; attachment: BriefAttachment | null };
+  /** Western Power / Synergy preliminary approval: "Export limit for this job". null = none found. */
+  prelim: PrelimInfo | null;
+  /** What to set at commissioning: the approval's export kW, or the 1.5 kW fixed default when there's no approval. */
+  exportForJob: { kw: number; zero: boolean; fromApproval: boolean; text: string };
+  siteIds: SiteIdsInfo;
   fetchedAt: string;
 };
+
+const MAX_READS = 5;
+
+/** Attachments worth reading for the approval / NMI / meter: approval-named files, the Signed Proposal, then (content search) other documents. */
+export function docCandidates(atts: BriefAttachment[]): { att: BriefAttachment; why: "name" | "proposal" | "bill" | "content" }[] {
+  const named = atts.filter((a) => isPrelimName(a.name) && a.group !== "app").map((att) => ({ att, why: "name" as const }));
+  const prop = atts.filter((a) => isProposalName(a.name) && a.kind === "pdf").slice(0, 1).map((att) => ({ att, why: "proposal" as const }));
+  const bill = atts.filter((a) => isBillName(a.name) && a.kind === "pdf").slice(0, 1).map((att) => ({ att, why: "bill" as const }));
+  const other = named.length ? [] : atts.filter((a) => a.group === "document" && (a.kind === "pdf" || fileKind(a) === "email") && !isProposalName(a.name) && !isBillName(a.name)).slice(0, 2).map((att) => ({ att, why: "content" as const }));
+  return [...named.slice(0, 2), ...prop, ...bill, ...other].slice(0, MAX_READS);
+}
+
+/** Read (or reuse the cached read of) each candidate document. Cached by attachment id in the Durable Object; failures retry next time. */
+async function readDocs(jobUuid: string, cands: ReturnType<typeof docCandidates>): Promise<{ att: BriefAttachment; why: string; read: DocRead }[]> {
+  const cache = (await site("getDocReads", cands.map((c) => c.att.uuid)).catch(() => ({}))) as Record<string, DocRead>;
+  const out: { att: BriefAttachment; why: string; read: DocRead }[] = [];
+  for (const c of cands) {
+    let read = cache[c.att.uuid];
+    if (!read) {
+      read = await readDocument(c.att);
+      if (!read.error) await site("saveDocRead", c.att.uuid, jobUuid, read).catch(() => undefined);
+    }
+    out.push({ ...c, read });
+  }
+  return out;
+}
+
+export function exportForJob(prelim: PrelimInfo | null): Brief["exportForJob"] {
+  if (prelim && (prelim.exportKw != null || prelim.zeroExport)) {
+    const zero = prelim.zeroExport || prelim.exportKw === 0;
+    const later = prelim.installExportKw != null && prelim.approvedExportKw != null && prelim.approvedExportKw !== prelim.installExportKw ? `; approved max ${prelim.approvedExportKw} kW is enabled later by Western Power, don't set it now` : "";
+    return { kw: zero ? 0 : prelim.exportKw!, zero, fromApproval: true, text: zero ? "Zero export (approval)" : `${prelim.exportKw} kW at installation (approval${prelim.ref ? ` ${prelim.ref}` : ""})${later}` };
+  }
+  return { kw: DEFAULT_EXPORT_KW, zero: false, fromApproval: false, text: prelim ? `Approval found but no export figure read: don't go above ${DEFAULT_EXPORT_KW} kW until the office confirms.` : NO_PRELIM_TEXT };
+}
+
+/** Prelim approval + NMI / meter from the job (pure, so tests can feed synthetic sources). */
+export function jobApproval(input: { job: JobRecord; notes: NoteRecord[]; docs: { att: BriefAttachment; why: string; read: DocRead }[]; confirmed: MeterConfirm | null }) {
+  const { job, notes, docs } = input;
+  const docSrc = docs.map((d) => ({
+    text: d.read.lines.join("\n"),
+    source: d.read.kind === "prelim" ? `approval: ${d.att.name}` : d.read.kind === "proposal" || d.why === "proposal" ? `proposal: ${d.att.name}` : d.read.kind === "bill" || d.why === "bill" ? `bill: ${d.att.name}` : `document: ${d.att.name}`,
+    attachmentId: d.att.uuid,
+    kind: d.why === "name" && d.read.kind === "other" && !d.read.lines.length ? ("prelim" as const) : d.read.kind,
+    fileKind: fileKind(d.att),
+    unread: !d.read.lines.length,
+  }));
+  const texts: Src[] = [{ text: job.description, source: "job description" }, ...notes.map((n) => ({ text: n.note, source: "job note" }))];
+  const custom: Src[] = job.customFields ? [{ text: Object.entries(job.customFields).map(([k, v]) => `${/nmi/i.test(k) ? "NMI" : /meter/i.test(k) ? "Meter No" : k}: ${v}`).join("\n"), source: "ServiceM8 custom fields" }] : [];
+  const proposals = docSrc.filter((d) => d.kind === "proposal");
+  const prelim = findPrelim(docSrc, texts, [...proposals, texts[0]]);
+  const ids = siteIds([...docSrc.filter((d) => d.kind === "prelim"), ...docSrc.filter((d) => d.kind === "bill"), ...proposals, ...custom, ...texts, ...docSrc.filter((d) => d.kind === "other")], input.confirmed);
+  if (input.confirmed?.nmi && ids.nmi && input.confirmed.nmi.slice(0, 10) !== ids.nmi.value.slice(0, 10)) ids.warnings.push(`NMI typed on site (${input.confirmed.nmi}) differs from ${ids.nmi.source} (${ids.nmi.value}).`);
+  return { prelim, exportForJob: exportForJob(prelim), siteIds: ids };
+}
 
 const APP_DOC = /^(take ?5|solar|commissioning|noc|esc|enotice|warranty|variation|layout|stuck|test|report)[^/]*-\d{3,}/i;
 
@@ -133,6 +195,9 @@ export async function buildBrief(jobUuid: string, now = new Date()): Promise<Bri
   const texts = [{ text: job.description, source: "job description" }, ...notes.map((n) => ({ text: n.note, source: "job note" }))];
   const pylon = pylonEnabled() ? await findPylonDesign(job.jobNumber, job.address).catch(() => null) : null;
   const designAtt = atts.find((a) => a.group === "design" && a.kind === "image") || atts.find((a) => a.group === "design") || null;
+  const docs = await readDocs(jobUuid, docCandidates(atts)).catch(() => []);
+  const confirmed = ((await site("getMeterConfirm", jobUuid).catch(() => null)) as MeterConfirm | null) || null;
+  const approval = jobApproval({ job, notes, docs, confirmed });
   return {
     job,
     // The demo placeholder number is never shown or dialled.
@@ -145,6 +210,7 @@ export async function buildBrief(jobUuid: string, now = new Date()): Promise<Bri
     attachments: atts,
     materials,
     design: { pylon, pylonApi: pylonEnabled(), attachment: designAtt },
+    ...approval,
     fetchedAt: now.toISOString(),
   };
 }

@@ -12,6 +12,8 @@ export type JobRecord = {
   categoryUuid?: string;
   active?: boolean;
   date?: string;
+  /** ServiceM8 custom fields that look like site ids (NMI / meter), when the account has them. */
+  customFields?: Record<string, string>;
 };
 
 export type NoteRecord = {

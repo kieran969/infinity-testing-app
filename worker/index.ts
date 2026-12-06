@@ -1,14 +1,15 @@
 /**
  * Worker entry: the vinext app plus the timesheet Durable Object and the reminder cron.
  * Crons are UTC. Perth is UTC+8 all year: 23:00 UTC Sun–Thu = 7:00 Mon–Fri, 10:00 UTC Mon–Fri = 18:00 Mon–Fri,
- * 06:00 UTC Mon–Fri = 14:00 (stock only: read-only ServiceM8 usage pull). The weekly stock count push (off by default)
- * fires on whichever of 7:00 / 14:00 / 18:00 the office picked.
+ * 00:00–09:00 UTC Mon–Fri = hourly 8:00–17:00 (restock reminders; 14:00 also runs the read-only ServiceM8 usage pull).
+ * Restock reminders run on every tick and decide themselves (office window/interval). The weekly stock count push
+ * (off by default) fires on whichever of 7:00 / 14:00 / 18:00 the office picked. Timesheet reminders only at 7:00 / 18:00.
  */
 import app from "vinext/server/fetch-handler";
 import { refreshPinOverrides } from "../lib/accounts";
 import { runReminders } from "../lib/timesheets/flow";
 import { PERTH_OFFSET_MS } from "../lib/timesheets/time";
-import { runMorningPickList, runStockReminder, syncUsage } from "../lib/stock/flow";
+import { runMorningPickList, runRestockReminders, runStockReminder, syncUsage } from "../lib/stock/flow";
 
 export { TimesheetStore } from "../lib/timesheets/do";
 
@@ -29,9 +30,10 @@ export default {
       (r) => console.log(JSON.stringify({ stockReminder: r.day, skipped: r.skipped, sent: r.sent.length })),
       (e) => console.error("stock reminder failed", e),
     );
-    if (perthHour === 14) {
+    ctx.waitUntil(runRestockReminders(at).then((r) => console.log(JSON.stringify({ restock: r.pushes.length, skipped: r.skipped }))));
+    if (perthHour !== 7 && perthHour !== 18) {
       ctx.waitUntil(stock);
-      ctx.waitUntil(syncUsage(at).then((r) => console.log(JSON.stringify({ stockUsage: r.added, skipped: r.skipped }))));
+      if (perthHour === 14) ctx.waitUntil(syncUsage(at).then((r) => console.log(JSON.stringify({ stockUsage: r.added, skipped: r.skipped }))));
       return;
     }
     const kind = perthHour < 12 ? "in" : "out";

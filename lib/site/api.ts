@@ -8,6 +8,7 @@ import { getJob } from "@/lib/servicem8/client";
 import { st } from "@/lib/stock/store";
 import { ValidationError } from "@/lib/timesheets/types";
 import { buildBrief, type Brief } from "./brief";
+import { readMeterPhoto } from "./prelim";
 import { askFaultAi, readScreen, resetGuidesCache, threadNote, warrantyPrefill } from "./fault-ai";
 import { myJobUuids } from "./myjobs";
 import { site } from "./store";
@@ -125,7 +126,8 @@ export async function staffGet(s: Session, op: string, q: URLSearchParams): Prom
       const brief = await buildBrief(id);
       if (!brief) throw Object.assign(new Error("Job not found."), { status: 404 });
       briefCache.set(id, { at: Date.now(), brief });
-      return { brief, exportPolicy: (await site("getSettings")).exportLimitText };
+      const set = await site("getSettings");
+      return { brief, exportPolicy: set.exportLimitText, officePhone: set.officePhone };
     }
     case "my-jobs": {
       const rows = await myJobUuids(s.staffId);
@@ -157,7 +159,7 @@ export async function staffGet(s: Session, op: string, q: URLSearchParams): Prom
       return { threads: await site("listThreads", isAdmin(s) && q.get("all") ? {} : { staffId: s.staffId, limit: 30 }) };
     case "content": {
       const set = await site("getSettings");
-      return { files: (await site("getContent")).map((f) => slimContentFile({ name: f.name, body: f.body })), settings: { noShowWaitMin: set.noShowWaitMin, exportLimitText: set.exportLimitText } };
+      return { files: (await site("getContent")).map((f) => slimContentFile({ name: f.name, body: f.body })), settings: { noShowWaitMin: set.noShowWaitMin, exportLimitText: set.exportLimitText, officePhone: set.officePhone } };
     }
     case "awaiting": {
       const vars = await site("listVariations", { status: "awaiting", limit: 200 });
@@ -170,7 +172,10 @@ export async function staffGet(s: Session, op: string, q: URLSearchParams): Prom
     case "home": {
       const mine = await site("listThreads", isAdmin(s) ? { limit: 200 } : { staffId: s.staffId, limit: 50 });
       const vars = await site("listVariations", { status: "awaiting", limit: 200 });
+      const own = await st("vanFor", s.staffId).catch(() => null);
+      const restockOpen = await st("reminderCount", isAdmin(s) ? null : own ? [own.id] : []).catch(() => 0);
       return {
+        restockOpen,
         awaiting: vars.filter((v) => isAdmin(s) || v.createdBy === s.staffId).length,
         stuckReplies: mine.filter((t) => t.staffId === s.staffId && t.status === "answered").length,
         officeOpen: isAdmin(s) ? mine.filter((t) => t.status === "open").length : 0,
@@ -185,6 +190,25 @@ export async function staffPost(s: Session, op: string, b: Body): Promise<unknow
   switch (op) {
     case "photo":
       return { id: await savePhoto(b.photo, s.staffId) };
+    case "meter-read": {
+      const x = b.photo as { mime?: string; base64?: string } | null;
+      if (!x?.base64 || !/^image\/(jpeg|png|webp)$/.test(String(x.mime || "image/jpeg")) || x.base64.length > 6_000_000) throw new ValidationError({ photo: "Take a photo of the meter (JPEG/PNG)." });
+      return readMeterPhoto({ mime: String(x.mime || "image/jpeg"), base64: x.base64 });
+    }
+    case "meter-confirm": {
+      // Stored in the app. A note to ServiceM8 goes only through writeBack() (dry run unless the office switch is on for this job).
+      const jobUuid = String(b.jobUuid || "");
+      if (!jobUuid) throw new ValidationError({ jobUuid: "Which job?" });
+      const photoId = b.photoId ? String(b.photoId) : Array.isArray(b.photoIds) && b.photoIds[0] ? String(b.photoIds[0]) : b.photo ? await savePhoto(b.photo, s.staffId) : null;
+      const pre = await site("getMeterConfirm", jobUuid);
+      const saved = await site("saveMeterConfirm", jobUuid, { meter: String(b.meter || ""), nmi: String(b.nmi || ""), photoId, clientId: b.clientId as string }, s.staffId);
+      if (pre && JSON.stringify(pre) === JSON.stringify(saved)) return { confirm: saved, duplicate: true };
+      const when = new Date(String(saved.at)).toLocaleString("en-AU", { timeZone: "Australia/Perth" });
+      const result = await writeBack({ jobUuid, jobNumber: String(b.jobNumber || ""), note: `METER CONFIRMED ON SITE (Infinity app)\nMeter number: ${saved.meter}${saved.nmi ? `\nNMI: ${saved.nmi}` : ""}\nBy: ${s.name}, ${when}${photoId ? "\nPhoto of the meter saved in the app." : ""}` });
+      await site("logWriteback", jobUuid, "meter", jobUuid, result).catch(() => undefined);
+      briefCache.delete(jobUuid);
+      return { confirm: { ...saved, writeback: result.mode }, writeback: result.mode };
+    }
     case "fault-read": {
       const x = b.photo as { mime?: string; base64?: string } | null;
       if (!x?.base64 || !/^image\/(jpeg|png|webp)$/.test(String(x.mime || "image/jpeg")) || x.base64.length > 6_000_000) throw new ValidationError({ photo: "Take a photo of the screen (JPEG/PNG)." });
@@ -298,7 +322,7 @@ export async function adminPost(s: Session, op: string, b: Body): Promise<unknow
   switch (op) {
     case "settings":
       resetGuidesCache();
-      return { settings: await site("saveSettings", { liveWriteback: b.liveWriteback as boolean, liveJobs: b.liveJobs as string[], lineItems: b.lineItems as boolean, noShowWaitMin: b.noShowWaitMin as number, exportLimitText: b.exportLimitText as string }) };
+      return { settings: await site("saveSettings", { liveWriteback: b.liveWriteback as boolean, liveJobs: b.liveJobs as string[], lineItems: b.lineItems as boolean, noShowWaitMin: b.noShowWaitMin as number, exportLimitText: b.exportLimitText as string, officePhone: b.officePhone as string }) };
     case "var-item":
       return { item: await site("saveVarItem", b as never) };
     case "content":

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Header } from "@/components/Header";
+import { RemindButtons } from "@/components/stock/Remind";
 
 type Place = { locationId: string; name: string; kind: string; driver: string; qty: number; countedAt: string | null };
 type Row = { itemId: string; sku: string; description: string; unit: string; places: Place[] };
@@ -11,6 +12,18 @@ export default function FindPartPage() {
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState("");
+  const [me, setMe] = useState<{ admin: boolean; vanId: string | null; vanName: string } | null>(null);
+  const [remind, setRemind] = useState<string | null>(null);
+  useEffect(() => {
+    fetch("/api/me").then((r) => (r.ok ? r.json() : null)).then((m) => m && setMe({ admin: m.role === "admin", vanId: m.vehicle?.id || null, vanName: m.vehicle?.name || "" })).catch(() => undefined);
+  }, []);
+  // Who can raise where: anyone for the workshop, the driver for their own van, the office for any van.
+  const placesFor = (r: Row): { id: string; name: string }[] => {
+    const out = [{ id: "workshop", name: "Workshop" }];
+    if (me?.vanId) out.push({ id: me.vanId, name: me.vanName });
+    if (me?.admin) for (const p of r.places) if (p.kind === "van" && !out.some((o) => o.id === p.locationId)) out.push({ id: p.locationId, name: p.name });
+    return out;
+  };
   useEffect(() => {
     if (q.trim().length < 2) return setRows(null);
     const t = setTimeout(() => {
@@ -50,6 +63,18 @@ export default function FindPartPage() {
                 </ul>
               ) : (
                 <p className="mt-1 text-sm text-muted">None on hand in the last counts.</p>
+              )}
+              {remind === r.itemId ? (
+                <div className="mt-2 space-y-2 border-t-2 border-ink pt-2" data-testid="find-remind">
+                  {placesFor(r).map((p) => (
+                    <div key={p.id}>
+                      <p className="text-xs font-bold">{p.id === "workshop" ? "🏭" : "🚐"} {p.name}</p>
+                      <RemindButtons locationId={p.id} itemId={r.itemId} description={r.description} compact />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <button type="button" className="mt-2 text-sm underline font-bold" onClick={() => setRemind(r.itemId)} data-testid="find-remind-open">🔔 Ran out or running low?</button>
               )}
             </li>
           ))}

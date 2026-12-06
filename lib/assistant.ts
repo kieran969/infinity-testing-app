@@ -20,7 +20,16 @@ export type AssistantFlag = {
 export type AssistantTurn = { role: "user" | "assistant"; content: string };
 
 export type AssistantSource = { slug: string; anchor: string; title: string; heading: string };
-export type AssistantAction = { type: "open_form"; templateId: string; label: string };
+export type AssistantAction = { type: "open_form" | "open_link"; templateId: string; label: string; href?: string };
+
+/** "Heading to the wholesaler, what should I grab?" → the pick list (no AI call needed to recognise it). */
+export function isWholesalerQuestion(text: string): boolean {
+  return /\b(wholesaler|wholesale|reece|middys|haymans|rexel|l&h|lawrence and hanson|cnw|supplier|trade counter)\b/i.test(text) || /\bwhat (?:should|do) i (?:grab|pick up|get|need)\b/i.test(text) || /\b(?:grab|pick up)\b.*\b(?:tomorrow|this week|next jobs?|my jobs?)\b/i.test(text);
+}
+
+export function wholesalerResult(): AssistantResult {
+  return { reply: "Heading to the wholesaler? I've checked your ServiceM8 jobs for the next few working days against your van stock and restock reminders. Open the list to see what to grab for each job, with what to check on site.", flags: [], steps: [], stepParts: [], stepsFrom: null, source: null, sources: [], notCovered: false, askWho: "", actions: [{ type: "open_link", templateId: "wholesaler", label: "🛒 Open my wholesaler list", href: "/stock/wholesaler" }] };
+}
 export type AssistantResult = {
   reply: string;
   flags: AssistantFlag[];

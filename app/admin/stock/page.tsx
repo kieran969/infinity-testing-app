@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { btn, btnSun, card, Err, money, office, OfficeShell, Ok, useOffice, type Loc } from "@/components/stock/Office";
 
-type Line = { locationId: string; locationName: string; kind: string; itemId: string; sku: string; description: string; unit: string; qty: number | null; min: number; target: number; need: number; supplier: string; price: number | null; onOrder: number; suggested: boolean };
+type Line = { locationId: string; locationName: string; kind: string; itemId: string; sku: string; description: string; unit: string; qty: number | null; min: number; target: number; need: number; supplier: string; price: number | null; onOrder: number; suggested: boolean; reminder?: { id: string; kind: "out" | "low"; status: string } | null };
 type Pick = {
   vans: { locationId: string; locationName: string; lines: { itemId: string; description: string; unit: string; bin: string; qty: number | null; min: number; target: number; need: number; workshopQty: number | null; usedRecently: number }[] }[];
   workshopShort: { itemId: string; description: string; unit: string; workshopQty: number; picks: number; supplier: string; orderQty: number }[];
@@ -117,6 +117,15 @@ export default function RestockDashboard() {
           </ul>
         </div>
       )}
+      {(data?.restock || []).some((l) => l.reminder?.status === "open") && (
+        <div className={`${card} mb-3 flex items-center justify-between gap-2`} data-testid="reminders-to-order">
+          <span className="text-sm"><b>🔔 {(data?.restock || []).filter((l) => l.reminder?.status === "open").length} open restock reminder(s)</b> are on this list. Ordering them pauses the reminder until the order is due; receiving it closes it.</span>
+          <span className="flex gap-2 shrink-0">
+            <button className={btnSun} onClick={() => { const next = { ...sel }; for (const l of data!.restock) if (l.reminder?.status === "open" && !next[key(l)]) next[key(l)] = { qty: l.need, supplier: l.supplier }; setSel(next); }} data-testid="select-reminders">Add to order</button>
+            <Link className={btn} href="/admin/stock/reminders">Settings</Link>
+          </span>
+        </div>
+      )}
       {data && !data.restock.length && <p className={card}>Nothing is under min. (Items need a par and a count before they show here.)</p>}
       {groups.map(([locId, lines]) => (
         <section key={locId} className="mb-4" data-testid="restock-group">
@@ -142,6 +151,7 @@ export default function RestockDashboard() {
                       <td className="p-1">
                         {l.description}
                         {l.suggested && <span className="ml-1 text-[10px] bg-sun px-1">suggested</span>}
+                        {l.reminder && <span className={`ml-1 text-[10px] px-1 font-bold ${l.reminder.status === "ordered" ? "bg-paper border border-ink" : "bg-danger text-white"}`} data-testid="restock-reminder-tag">🔔 {l.reminder.status === "ordered" ? "ordered" : l.reminder.kind === "out" ? "ran out" : "low"}</span>}
                         <span className="block text-xs text-muted">{l.sku}{l.onOrder ? ` · ${l.onOrder} on order` : ""}</span>
                       </td>
                       <td className="p-1 text-right">{l.qty ?? "?"}</td>
