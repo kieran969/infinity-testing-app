@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 export default function LoginPage() {
@@ -10,6 +10,7 @@ export default function LoginPage() {
   const [demo, setDemo] = useState<string | null>(null);
   const [demoAccounts, setDemoAccounts] = useState<{ name: string; pin: string; role: string }[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
 
   useEffect(() => {
     fetch("/api/auth")
@@ -27,14 +28,21 @@ export default function LoginPage() {
   }, [router]);
 
   async function submit(next = pin) {
+    if (sending.current || !next) return; // one sign-in at a time (paste + change can both fire)
+    sending.current = true;
     setBusy(true);
     setError("");
     const res = await fetch("/api/auth", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pin: next }),
-    });
+    }).catch(() => null);
+    sending.current = false;
     setBusy(false);
+    if (!res) {
+      setError("No signal. Try again.");
+      return;
+    }
     if (!res.ok) {
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       setError(data.error || "That PIN is not right.");
@@ -44,6 +52,13 @@ export default function LoginPage() {
     const me = (await res.json().catch(() => ({}))) as { timesheet?: boolean; role?: string };
     const next2 = new URLSearchParams(window.location.search).get("next");
     router.push(next2 && next2.startsWith("/") && !next2.startsWith("//") ? next2 : "/home");
+  }
+
+  /** Typed or pasted into the PIN field: digits only (spaces, dashes etc. dropped), auto sign-in at 6. */
+  function typed(raw: string) {
+    const next = raw.replace(/\D/g, "").slice(0, 6);
+    setPin(next);
+    if (next.length === 6) submit(next);
   }
 
   function press(key: string) {
@@ -68,6 +83,38 @@ export default function LoginPage() {
             <span key={i} className={`h-4 w-4 rounded-full ${pin.length > i ? "bg-sun" : "bg-white/30"}`} />
           ))}
         </div>
+        <label className="mt-5 block text-sm text-white/80" htmlFor="pin-input">
+          Type or paste your PIN (long-press, then Paste)
+        </label>
+        <input
+          id="pin-input"
+          data-testid="pin-input"
+          name="pin"
+          type="password"
+          inputMode="numeric"
+          pattern="[0-9]*"
+          autoComplete="current-password"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          maxLength={40}
+          disabled={busy}
+          value={pin}
+          onChange={(e) => typed(e.target.value)}
+          onPaste={(e) => {
+            const text = e.clipboardData?.getData("text") || "";
+            if (!text) return; // let iOS fill it, onChange handles it
+            e.preventDefault();
+            typed(text);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              submit();
+            }
+          }}
+          className="mt-1 w-full h-14 px-3 text-2xl tracking-[0.4em] bg-white text-ink border-2 border-sun"
+        />
         {error && <p className="mt-4 text-sun font-bold">{error}</p>}
         <div className="grid grid-cols-3 gap-3 mt-8">
           {["1", "2", "3", "4", "5", "6", "7", "8", "9", "del", "0", "ok"].map((key) => (
