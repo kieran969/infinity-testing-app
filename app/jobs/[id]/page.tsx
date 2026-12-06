@@ -7,10 +7,11 @@ import { useParams, useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
 import { ScanBanner } from "@/components/ScanBanner";
 import { startJobScan, useJobScan } from "@/lib/client/job-scan";
-import { kvGet, kvSet } from "@/lib/client/db";
+import { kvDel, kvGet, kvSet } from "@/lib/client/db";
 import { relatedTestValues } from "@/lib/client/related";
 import { setAssistantContext } from "@/lib/client/assistant-context";
 import { rememberJob } from "@/lib/client/stock";
+import { JobTools } from "@/components/site/JobTools";
 import { draftKeyFor, formsDone, groups, startValues, suggestedGroup } from "@/lib/forms/runtime";
 import type { SheetDraft } from "@/lib/sheets/types";
 
@@ -52,7 +53,8 @@ export default function JobPage() {
         setNotes(data.notes || []);
         setAttachments(data.attachments || []);
         if (data.job) {
-          setGroup(suggestedGroup(data.job));
+          const wanted = new URLSearchParams(window.location.search).get("form");
+          setGroup(wanted && groups().some((g) => g.group === wanted) ? wanted : suggestedGroup(data.job));
           rememberJob(data.job.jobNumber);
           setAssistantContext({ jobId: params.id, job: { jobNumber: data.job.jobNumber, address: data.job.address, clientName: data.job.companyName, description: data.job.description } });
         }
@@ -97,12 +99,21 @@ export default function JobPage() {
       const draft: SheetDraft = {
         jobId: job.uuid,
         templateId: id,
-        values: startValues(selected, job, profile, new Date(), selected.fromTest ? await relatedTestValues(job.uuid) : undefined),
+        values: {
+          ...startValues(selected, job, profile, new Date(), selected.fromTest ? await relatedTestValues(job.uuid) : undefined),
+          ...(id === "warranty-claim"
+            ? Object.fromEntries(Object.entries((await kvGet<Record<string, string>>(`warranty-prefill:${job.uuid}`)) || (await kvGet<Record<string, string>>("warranty-prefill:any")) || {}).filter(([, v]) => v).map(([k, v]) => [k, { value: v, note: "From the fault finder" }]))
+            : {}),
+        },
         plates: {},
         signage: {},
         updatedAt: new Date().toISOString(),
       };
       await kvSet(key, draft);
+      if (id === "warranty-claim") {
+        await kvDel(`warranty-prefill:${job.uuid}`);
+        await kvDel("warranty-prefill:any");
+      }
     }
     router.push(`/jobs/${job.uuid}/sheet?t=${id}`);
   }
@@ -124,6 +135,7 @@ export default function JobPage() {
         <h1 className="text-2xl font-bold leading-tight">{job.companyName}</h1>
         <p className="text-lg mt-1">{job.address}</p>
         <p className="mt-4 whitespace-pre-wrap text-sm bg-surface border border-line p-3">{job.description}</p>
+        <JobTools job={job} />
         <Link href={`/stock/used?job=${encodeURIComponent(job.jobNumber)}`} className="mt-3 tap grid place-items-center bg-ink text-sun font-bold" data-testid="job-used-stock">➖ Used stock on this job</Link>
         <h2 className="mt-6 font-bold">Notes</h2>
         <ul className="mt-2 space-y-2">

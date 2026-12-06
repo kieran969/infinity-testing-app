@@ -22,7 +22,7 @@ export default function LoginPage() {
     fetch("/api/me").then((r) => {
       if (!r.ok) return;
       const n = new URLSearchParams(window.location.search).get("next");
-      router.replace(n && n.startsWith("/") && !n.startsWith("//") ? n : "/jobs");
+      router.replace(n && n.startsWith("/") && !n.startsWith("//") ? n : "/home");
     });
   }, [router]);
 
@@ -43,7 +43,7 @@ export default function LoginPage() {
     }
     const me = (await res.json().catch(() => ({}))) as { timesheet?: boolean; role?: string };
     const next2 = new URLSearchParams(window.location.search).get("next");
-    router.push(next2 && next2.startsWith("/") && !next2.startsWith("//") ? next2 : me.timesheet ? "/time" : "/jobs");
+    router.push(next2 && next2.startsWith("/") && !next2.startsWith("//") ? next2 : "/home");
   }
 
   function press(key: string) {

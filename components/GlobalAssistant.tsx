@@ -8,7 +8,8 @@ import { useAssistantContext } from "@/lib/client/assistant-context";
 export function GlobalAssistant() {
   const pathname = usePathname();
   const ctx = useAssistantContext();
-  if (!pathname || pathname === "/" || pathname === "/stock/count") return null;
+  // Hidden where the screen has its own AI chat or a full-width bottom bar.
+  if (!pathname || pathname === "/" || pathname === "/stock/count" || /^\/jobs\/[^/]+\/(stuck|variation|layout)$/.test(pathname) || pathname.startsWith("/approve/")) return null;
   const onJob = ctx.jobId && pathname.startsWith(`/jobs/${ctx.jobId}`);
   const onForm = onJob && pathname.includes("/sheet");
   return (

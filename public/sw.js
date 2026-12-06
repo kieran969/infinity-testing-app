@@ -1,5 +1,7 @@
 /* Infinity commissioning app shell. Drafts live in IndexedDB, not here. */
 const CACHE = "infinity-shell-v10";
+/* Offline data for no-signal sites: job briefs, attachments, handbook, guides, stock. Kept across deploys, per device, cleared on sign-out. */
+const DATA = "infinity-data-v1";
 const PRECACHE = [
   "/",
   "/offline.html",
@@ -21,7 +23,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE && key !== DATA).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });
@@ -31,7 +33,10 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/api/")) return;
+  if (url.pathname.startsWith("/api/")) {
+    if (offlineApi(url)) event.respondWith(dataFirst(req));
+    return;
+  }
 
   const immutable =
     url.pathname.startsWith("/_next/static/") ||
@@ -41,6 +46,42 @@ self.addEventListener("fetch", (event) => {
 
   event.respondWith(immutable ? cacheFirst(req) : networkFirst(req));
 });
+
+/* Read-only API GETs that should still answer with the last copy when there's no signal. */
+const SITE_OPS = /^(brief|my-jobs|var-items|content|job|home|threads|thread|variation|awaiting)$/;
+function offlineApi(url) {
+  const p = url.pathname;
+  if (p === "/api/site") return SITE_OPS.test(url.searchParams.get("op") || "");
+  if (p === "/api/stock") return (url.searchParams.get("op") || "me") === "me";
+  return (
+    p === "/api/me" ||
+    p === "/api/staff" ||
+    p === "/api/handbook" ||
+    /^\/api\/handbook\/(?!search|pdf)[a-z0-9-]+$/.test(p) ||
+    /^\/api\/jobs\/[^/]+$/.test(p) ||
+    /^\/api\/jobs\/[^/]+\/attachment\/[^/]+$/.test(p) ||
+    /^\/api\/stock\/photo\/[^/]+$/.test(p) ||
+    /^\/api\/site\/pylon-image\/[^/]+$/.test(p)
+  );
+}
+
+async function dataFirst(req) {
+  const cache = await caches.open(DATA);
+  try {
+    const res = await fetch(req);
+    if (res.ok) cache.put(req, res.clone());
+    else if (res.status === 401 || res.status === 403) cache.delete(req);
+    return res;
+  } catch (error) {
+    const cached = await cache.match(req);
+    if (cached) {
+      const headers = new Headers(cached.headers);
+      headers.set("X-Offline-Copy", "1");
+      return new Response(cached.body, { status: cached.status, headers });
+    }
+    return new Response(JSON.stringify({ error: "No signal, and this wasn't saved for offline yet.", offline: true }), { status: 503, headers: { "Content-Type": "application/json", "X-Offline-Copy": "0" } });
+  }
+}
 
 async function cacheFirst(req) {
   const cached = await caches.match(req);
