@@ -81,10 +81,12 @@ export default function JobsPage() {
       <nav className="bg-white border-b border-black/10 px-3 py-2 flex gap-2 text-sm font-bold" data-testid="time-nav">
         <Link href="/time" className="flex-1 text-center py-2 bg-sun">⏱ Timesheet</Link>
         <Link href="/time/leave" className="flex-1 text-center py-2 border-2 border-ink">Leave</Link>
+        <Link href="/stock" className="flex-1 text-center py-2 border-2 border-ink" data-testid="stock-link">My van</Link>
         <Link href="/handbook" className="flex-1 text-center py-2 border-2 border-ink" data-testid="handbook-link">Handbook</Link>
         <Link href="/admin" className="flex-1 text-center py-2 border-2 border-ink">Office</Link>
       </nav>
       <main className="px-4 py-4 max-w-lg mx-auto pb-16">
+        <Link href="/stock/used" className="mb-4 tap grid place-items-center bg-ink text-sun font-bold text-xl min-h-14 border-2 border-ink" data-testid="used-stock-button">➖ Used stock (mark it off)</Link>
         <div className="flex items-center justify-between gap-3">
           <h1 className="text-2xl font-bold">Pick a job</h1>
           <button

@@ -21,7 +21,7 @@
   "durable_objects": { "bindings": [{ "name": "TIMESHEETS", "class_name": "TimesheetStore" }] },
   "migrations": [{ "tag": "v1-timesheets", "new_sqlite_classes": ["TimesheetStore"] }],
   // Reminders (UTC): 07:00 Perth Mon-Fri and 18:00 Perth Mon-Fri.
-  "triggers": { "crons": ["0 23 * * SUN-THU", "0 10 * * MON-FRI"] },
+  "triggers": { "crons": ["0 23 * * SUN-THU", "0 10 * * MON-FRI", "0 6 * * MON-FRI"] },
   // Flags. Secrets (STAFF_ACCOUNTS, PIN_PEPPER, VAPID_*, TIMESHEET_EXPORT_TOKEN, GHL_*) are set with wrangler secret put.
   "vars": { "LEAVE_SM8_BLOCK": "availability", "SMS_FALLBACK": "off", "LEAVE_DAY_HOURS": "7.6" }
 }

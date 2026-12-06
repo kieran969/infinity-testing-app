@@ -8,7 +8,7 @@ import { useAssistantContext } from "@/lib/client/assistant-context";
 export function GlobalAssistant() {
   const pathname = usePathname();
   const ctx = useAssistantContext();
-  if (!pathname || pathname === "/") return null;
+  if (!pathname || pathname === "/" || pathname === "/stock/count") return null;
   const onJob = ctx.jobId && pathname.startsWith(`/jobs/${ctx.jobId}`);
   const onForm = onJob && pathname.includes("/sheet");
   return (

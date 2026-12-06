@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { loadStaff, readProfile } from "@/lib/client/staff";
 import { useParams, useRouter } from "next/navigation";
@@ -9,6 +10,7 @@ import { startJobScan, useJobScan } from "@/lib/client/job-scan";
 import { kvGet, kvSet } from "@/lib/client/db";
 import { relatedTestValues } from "@/lib/client/related";
 import { setAssistantContext } from "@/lib/client/assistant-context";
+import { rememberJob } from "@/lib/client/stock";
 import { draftKeyFor, formsDone, groups, startValues, suggestedGroup } from "@/lib/forms/runtime";
 import type { SheetDraft } from "@/lib/sheets/types";
 
@@ -51,6 +53,7 @@ export default function JobPage() {
         setAttachments(data.attachments || []);
         if (data.job) {
           setGroup(suggestedGroup(data.job));
+          rememberJob(data.job.jobNumber);
           setAssistantContext({ jobId: params.id, job: { jobNumber: data.job.jobNumber, address: data.job.address, clientName: data.job.companyName, description: data.job.description } });
         }
         if (data.job && data.vision === "openai") startJobScan(params.id, data.attachments || []);
@@ -121,6 +124,7 @@ export default function JobPage() {
         <h1 className="text-2xl font-bold leading-tight">{job.companyName}</h1>
         <p className="text-lg mt-1">{job.address}</p>
         <p className="mt-4 whitespace-pre-wrap text-sm bg-surface border border-line p-3">{job.description}</p>
+        <Link href={`/stock/used?job=${encodeURIComponent(job.jobNumber)}`} className="mt-3 tap grid place-items-center bg-ink text-sun font-bold" data-testid="job-used-stock">➖ Used stock on this job</Link>
         <h2 className="mt-6 font-bold">Notes</h2>
         <ul className="mt-2 space-y-2">
           {notes.map((note) => (
