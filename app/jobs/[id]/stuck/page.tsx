@@ -216,7 +216,7 @@ export default function StuckPage() {
               {m.role === "ai" && (m.sources?.length || 0) > 0 && (
                 <div className="mt-2 text-xs" data-testid="ai-sources">
                   <p className="font-bold">Sources</p>
-                  <ul className="list-disc pl-4">{m.sources!.map((s) => <li key={s.url}><a href={s.url} target="_blank" rel="noreferrer" className="underline break-all">{s.title}</a></li>)}</ul>
+                  <ul className="list-disc pl-4">{m.sources!.map((s) => <li key={s.url}><a href={s.url} target="_blank" rel="noopener noreferrer" className="underline break-all">{s.title}</a></li>)}</ul>
                 </div>
               )}
               {m.role === "ai" && (m.refs?.length || 0) > 0 && <p className="mt-1 text-[11px] text-muted">Checked: {m.refs!.join(" · ")}</p>}

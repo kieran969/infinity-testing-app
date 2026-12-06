@@ -106,12 +106,12 @@ function DoneInner() {
           </>
         )}
         {pdfUrl && (
-          <a className="tap mt-6 inline-flex items-center px-4 bg-sun text-ink font-bold" href={pdfUrl} target="_blank" rel="noreferrer">
+          <a className="tap mt-6 inline-flex items-center px-4 bg-sun text-ink font-bold" href={pdfUrl} target="_blank" rel="noopener noreferrer">
             {result?.escPdfBase64 ? "Open the lodgement pack" : "Open the PDF"}
           </a>
         )}
         {result?.escPdfBase64 && (
-          <a className="tap mt-3 ml-0 inline-flex items-center px-4 border-2 border-ink font-bold" href={`data:application/pdf;base64,${result.escPdfBase64}`} target="_blank" rel="noreferrer" data-testid="open-esc">
+          <a className="tap mt-3 ml-0 inline-flex items-center px-4 border-2 border-ink font-bold" href={`data:application/pdf;base64,${result.escPdfBase64}`} target="_blank" rel="noopener noreferrer" data-testid="open-esc">
             Open the ESC draft
           </a>
         )}
