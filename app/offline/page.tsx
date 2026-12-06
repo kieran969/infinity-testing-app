@@ -63,6 +63,7 @@ export default function OfflinePage() {
             <li>Timesheet clock-ins/outs: {parts.time || 0}</li>
             <li>Stock (used, counts, checks): {parts.stock || 0}</li>
             <li>Variations, layout approvals, I'm stuck: {parts.site || 0}</li>
+            <li>Check in/out, photos, notes, materials, completions: {parts.tech || 0}</li>
           </ul>
           {queue.length > 0 && (
             <ul className="mt-2 text-xs text-muted">

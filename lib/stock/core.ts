@@ -1264,6 +1264,35 @@ export class StockCore {
     }
     return { added, matched, unmatched, noVan };
   }
+  /**
+   * Materials a tech logged in the Infinity App (already posted to ServiceM8 with these uuids): deduct from their van now
+   * and record the line as decided, so the ServiceM8 usage pull skips it (same uuid) and nothing is deducted twice.
+   * Lines that don't match a stock item / have no van wait on the mapping screen like ServiceM8 lines do.
+   */
+  recordAppUsage(lines: UsageLine[], actor: string): { uuid: string; status: PendingStatus; location: string | null }[] {
+    const out: { uuid: string; status: PendingStatus; location: string | null }[] = [];
+    for (const l of lines || []) {
+      const prior = l.uuid ? this.sql.all(`SELECT status, location_id FROM stock_pending WHERE id=?`, l.uuid)[0] : null;
+      if (!l.uuid || prior) {
+        out.push({ uuid: l.uuid, status: (prior ? str(prior.status) : "dismissed") as PendingStatus, location: prior?.location_id ? str(prior.location_id) : null });
+        continue;
+      }
+      const q = round2(Number(l.qty));
+      const key = l.code ? `code:${normKey(l.code)}` : `name:${normKey(l.name)}`;
+      let itemId = this.matchItem(l.name, l.code);
+      const loc = l.staffId ? this.vanFor(l.staffId) : null;
+      let status: PendingStatus = itemId === "ignore" ? "ignored" : !itemId ? "unmatched" : !loc ? "nolocation" : "confirmed";
+      if (itemId === "ignore") itemId = null;
+      if (!(q > 0)) status = "dismissed";
+      if (status === "confirmed" && loc && itemId) this.move(loc.id, itemId, -q, "used", l.jobNumber ? `#${l.jobNumber}` : l.jobUuid, actor, "Infinity App: job material", l.at && !Number.isNaN(Date.parse(l.at)) ? new Date(l.at).toISOString() : undefined);
+      this.sql.run(
+        `INSERT INTO stock_pending (id, job_uuid, job_number, staff_id, location_id, item_id, name, code, key, qty, at, status, decided_by, decided_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        l.uuid, l.jobUuid, l.jobNumber, l.staffId, loc?.id || null, itemId, l.name.slice(0, 200), (l.code || "").slice(0, 80), key, q, l.at || this.now(), status, status === "confirmed" ? actor : null, status === "confirmed" ? this.now() : null,
+      );
+      out.push({ uuid: l.uuid, status, location: loc?.id || null });
+    }
+    return out;
+  }
   listPending(opts: { locationId?: string; status?: string[]; limit?: number } = {}): (Pending & { description: string })[] {
     const where: string[] = [];
     const p: SqlVal[] = [];

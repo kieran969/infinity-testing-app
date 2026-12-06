@@ -3,13 +3,18 @@
 import Link from "next/link";
 import { useEffect } from "react";
 import { flushSiteQueue, useOnline, usePending } from "@/lib/client/site";
+import { flushOutbox, startOutbox } from "@/lib/client/outbox";
 
 /** Offline banner + pending-sync count, on every screen. Syncs as soon as signal comes back. */
 export function OfflineBar() {
   const online = useOnline();
   const pending = usePending();
   useEffect(() => {
-    if (online) flushSiteQueue().catch(() => undefined);
+    startOutbox();
+    if (online) {
+      flushSiteQueue().catch(() => undefined);
+      flushOutbox().catch(() => undefined);
+    }
   }, [online]);
   const show = !online || pending.total > 0;
   // The bar takes real space: the sticky header sits below it and the page moves down.

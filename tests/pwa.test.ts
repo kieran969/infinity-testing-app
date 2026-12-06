@@ -17,7 +17,7 @@ describe("installable PWA", () => {
   });
 
   it("caches the app shell and leaves API calls to the network", () => {
-    expect(worker).toContain('const CACHE = "infinity-shell-v26"');
+    expect(worker).toContain('const CACHE = "infinity-shell-v28"');
     expect(worker).toContain("/offline.html");
     expect(worker).toContain('url.pathname.startsWith("/api/")');
   });

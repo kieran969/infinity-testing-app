@@ -99,6 +99,10 @@ export default function AdminPage() {
           <span>Van stock, orders, tools & van checks</span>
           <span className="font-bold underline">Stock ›</span>
         </Link>
+        <Link href="/admin/tech" className="mt-2 flex items-center justify-between bg-white border-2 border-ink p-3" data-testid="tech-admin-link">
+          <span>Tech tools (check in/out, photos, notes, materials, complete): switches, test jobs, sync log</span>
+          <span className="font-bold underline">Tech tools ›</span>
+        </Link>
         <Link href="/admin/site" className="mt-2 flex items-center justify-between bg-white border-2 border-ink p-3" data-testid="site-admin-link">
           <span>I'm stuck inbox, variation prices, ServiceM8 write-back, field settings</span>
           <span className="font-bold underline">Job site ›</span>
