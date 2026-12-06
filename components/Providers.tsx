@@ -7,6 +7,9 @@ import { InstallHint } from "./InstallHint";
 import { PushPrompt } from "./PushPrompt";
 import { flushTimeQueue } from "@/lib/client/time";
 import { flushStockQueue } from "@/lib/client/stock";
+import { flushSiteQueue } from "@/lib/client/site";
+import { OfflineBar } from "@/components/site/OfflineBar";
+import { usePathname } from "next/navigation";
 
 async function flushQueue() {
   if (typeof navigator !== "undefined" && !navigator.onLine) return;
@@ -34,24 +37,32 @@ async function flushQueue() {
 }
 
 export function Providers({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  // The customer approve page is public: no staff widgets, queues or prompts there.
+  const isPublic = !!pathname && pathname.startsWith("/approve/");
   useEffect(() => {
+    if (isPublic) return;
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     }
     flushQueue();
     flushTimeQueue().catch(() => undefined);
     flushStockQueue().catch(() => undefined);
+    flushSiteQueue().catch(() => undefined);
     const onOnline = () => {
       flushQueue();
       flushTimeQueue().catch(() => undefined);
       flushStockQueue().catch(() => undefined);
+      flushSiteQueue().catch(() => undefined);
     };
     window.addEventListener("online", onOnline);
     return () => window.removeEventListener("online", onOnline);
-  }, []);
+  }, [isPublic]);
 
+  if (isPublic) return <>{children}</>;
   return (
     <>
+      <OfflineBar />
       <InstallHint />
       <PushPrompt />
       {children}

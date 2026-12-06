@@ -276,6 +276,32 @@ export class StockCore {
     const items = this.sql.all(`SELECT * FROM stock_items ${w} ORDER BY source DESC, supplier, description LIMIT ? OFFSET ?`, ...p, limit, Math.max(opts.offset || 0, 0)).map((r) => this.item(r));
     return { items, total };
   }
+  /**
+   * Find a part: which van or the workshop holds an item, by current level (last count plus moves since).
+   * Items that are stocked (have a par or a level) come first. Driver names are added by the API from server config.
+   */
+  whereIs(q: string, limit = 12): { itemId: string; sku: string; description: string; unit: string; places: { locationId: string; name: string; kind: string; staffId: string | null; qty: number; countedAt: string | null }[] }[] {
+    const words = normKey(q || "").split(" ").filter(Boolean).slice(0, 6);
+    if (!words.length) return [];
+    const where = words.map(() => "(lower(i.description) LIKE ? OR lower(i.sku) LIKE ? OR lower(i.brand) LIKE ?)").join(" AND ");
+    const args = words.flatMap((w) => [`%${w}%`, `%${w}%`, `%${w}%`]);
+    const items = this.sql.all(
+      `SELECT i.id, i.sku, i.description, i.unit,
+              (SELECT COUNT(*) FROM stock_pars p WHERE p.item_id=i.id) + (SELECT COUNT(*) FROM stock_levels l WHERE l.item_id=i.id AND l.qty>0) AS stocked
+         FROM stock_items i WHERE i.active=1 AND ${where} ORDER BY stocked DESC, i.description LIMIT ?`,
+      ...args, Math.min(Math.max(limit, 1), 30),
+    );
+    return items.map((r) => {
+      const places = this.sql
+        .all(
+          `SELECT l.location_id, l.qty, l.counted_at, s.name, s.kind, s.staff_id FROM stock_levels l JOIN stock_locations s ON s.id=l.location_id
+            WHERE l.item_id=? AND l.qty>0 AND s.archived=0 ORDER BY CASE s.kind WHEN 'workshop' THEN 0 ELSE 1 END, l.qty DESC`,
+          str(r.id),
+        )
+        .map((x) => ({ locationId: str(x.location_id), name: str(x.name), kind: str(x.kind), staffId: x.staff_id ? str(x.staff_id) : null, qty: num(x.qty), countedAt: x.counted_at ? str(x.counted_at) : null }));
+      return { itemId: str(r.id), sku: str(r.sku), description: str(r.description), unit: str(r.unit), places };
+    });
+  }
   saveItem(input: Partial<Item> & { description: string }): Item {
     const issues: Record<string, string> = {};
     const description = (input.description || "").trim();

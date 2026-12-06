@@ -1,5 +1,6 @@
 "use client";
 
+import { clearOffline } from "@/lib/client/site";
 import { useEffect, useRef, useState } from "react";
 import { clearStaffCache } from "@/lib/client/staff";
 import Link from "next/link";
@@ -17,8 +18,50 @@ type Job = {
   active?: boolean;
 };
 
+const GO: Record<string, string> = { brief: "Job brief", variation: "Variation", layout: "Panel layout change", stuck: "I'm stuck" };
+const FORM: Record<string, string> = { "take5-solar": "Take 5", "take5-pfm": "Take 5 (PFM)", "solar-testing": "Test sheet", "solar-report": "Solar report", "warranty-claim": "Warranty claim", "noc-esc": "NOC / ESC" };
+
+/** Jobs scheduled to me today and this week (ServiceM8), shown above the search. */
+function MyJobs({ hrefFor }: { hrefFor: (uuid: string) => string }) {
+  const [jobs, setJobs] = useState<(Job & { start?: string })[] | null>(null);
+  useEffect(() => {
+    fetch("/api/site?op=my-jobs")
+      .then((r) => (r.ok ? r.json() : { jobs: [] }))
+      .then((d) => setJobs(d.jobs || []))
+      .catch(() => setJobs([]));
+  }, []);
+  if (!jobs?.length) return null;
+  return (
+    <section className="mb-4" data-testid="my-jobs">
+      <h2 className="font-bold">My jobs (scheduled)</h2>
+      <ul className="mt-2 space-y-2">
+        {jobs.map((j) => (
+          <li key={j.uuid}>
+            <Link href={hrefFor(j.uuid)} className="block bg-sun/30 border-2 border-ink p-3" data-testid={`my-job-${j.jobNumber}`}>
+              <span className="flex justify-between gap-2 font-bold">
+                <span>{j.jobNumber}</span>
+                <span className="text-xs">{j.start ? new Date(j.start.replace(" ", "T") + "+08:00").toLocaleString("en-AU", { timeZone: "Australia/Perth", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : ""}</span>
+              </span>
+              <span className="block text-sm">{j.companyName}</span>
+              <span className="block text-xs text-muted">{j.address}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export default function JobsPage() {
   const router = useRouter();
+  const [go, setGo] = useState("");
+  const [form, setForm] = useState("");
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    setGo(GO[p.get("go") || ""] ? String(p.get("go")) : "");
+    setForm(FORM[p.get("form") || ""] ? String(p.get("form")) : "");
+  }, []);
+  const hrefFor = (uuid: string) => `/jobs/${uuid}${go ? `/${go}` : ""}${form ? `?form=${form}` : ""}`;
   const [jobs, setJobs] = useState<Job[]>([]);
   const [total, setTotal] = useState(0);
   const [q, setQ] = useState("");
@@ -86,7 +129,13 @@ export default function JobsPage() {
         <Link href="/admin" className="flex-1 text-center py-2 border-2 border-ink">Office</Link>
       </nav>
       <main className="px-4 py-4 max-w-lg mx-auto pb-16">
-        <Link href="/stock/used" className="mb-4 tap grid place-items-center bg-ink text-sun font-bold text-xl min-h-14 border-2 border-ink" data-testid="used-stock-button">➖ Used stock (mark it off)</Link>
+        {(go || form) && (
+          <p className="mb-3 bg-ink text-sun font-bold p-3" data-testid="pick-for">
+            Pick the job for: {GO[go] || FORM[form]}
+          </p>
+        )}
+        {!go && !form && <Link href="/stock/used" className="mb-4 tap grid place-items-center bg-ink text-sun font-bold text-xl min-h-14 border-2 border-ink" data-testid="used-stock-button">➖ Used stock (mark it off)</Link>}
+        <MyJobs hrefFor={hrefFor} />
         <div className="flex items-center justify-between gap-3">
           <h1 className="text-2xl font-bold">Pick a job</h1>
           <button
@@ -94,6 +143,7 @@ export default function JobsPage() {
             className="text-sm font-bold underline"
             onClick={async () => {
               await fetch("/api/auth/logout", { method: "POST" });
+              await clearOffline().catch(() => undefined);
               clearStaffCache();
               router.replace("/");
             }}
@@ -146,7 +196,7 @@ export default function JobsPage() {
         <ul className="mt-4 space-y-3">
           {jobs.map((job) => (
             <li key={job.uuid}>
-              <Link href={`/jobs/${job.uuid}`} data-testid={`job-${job.jobNumber}`} className="block bg-surface border-l-8 border-sun shadow-card p-4">
+              <Link href={hrefFor(job.uuid)} data-testid={`job-${job.jobNumber}`} className="block bg-surface border-l-8 border-sun shadow-card p-4">
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="text-2xl font-bold">{job.jobNumber}</span>
                   <span className="text-xs font-bold bg-ink text-sun px-2 py-1">{job.status}</span>

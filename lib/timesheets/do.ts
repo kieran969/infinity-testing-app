@@ -4,6 +4,7 @@ import { ValidationError } from "./types";
 import { WarrantyCore } from "@/lib/warranty/core";
 import { HandbookCore } from "@/lib/handbook/core";
 import { StockCore } from "@/lib/stock/core";
+import { SiteCore } from "@/lib/site/core";
 
 type SqlStorage = {
   exec(q: string, ...p: SqlVal[]): { toArray(): Record<string, SqlVal>[]; rowsWritten: number };
@@ -18,6 +19,8 @@ export class TimesheetStore extends DurableObject {
   private handbook: HandbookCore;
   /** Van/workshop stock, orders, tools and van checks ("stock.<method>"). */
   private stock: StockCore;
+  /** On-site tools: variations, layout approvals, stuck threads, guides content ("site.<method>"). */
+  private site: SiteCore;
 
   constructor(ctx: DurableObjectStateLike, env: unknown) {
     super(ctx as never, env as never);
@@ -34,12 +37,13 @@ export class TimesheetStore extends DurableObject {
     this.warranty = new WarrantyCore(adapter);
     this.handbook = new HandbookCore(adapter);
     this.stock = new StockCore(adapter);
+    this.site = new SiteCore(adapter);
   }
 
   /** RPC entry. Validation errors come back as data (RPC does not keep custom error fields). */
   async call(method: string, args: unknown[]): Promise<{ ok: true; value: unknown } | { ok: false; message: string; issues: Record<string, string> }> {
-    const ns = method.match(/^(warranty|handbook|stock)\./)?.[1];
-    const target = (ns === "warranty" ? this.warranty : ns === "handbook" ? this.handbook : ns === "stock" ? this.stock : this.core) as unknown as Record<string, unknown>;
+    const ns = method.match(/^(warranty|handbook|stock|site)\./)?.[1];
+    const target = (ns === "warranty" ? this.warranty : ns === "handbook" ? this.handbook : ns === "stock" ? this.stock : ns === "site" ? this.site : this.core) as unknown as Record<string, unknown>;
     const name = ns ? method.slice(ns.length + 1) : method;
     const fn = target[name];
     if (typeof fn !== "function" || name.startsWith("_") || name === "constructor") return { ok: false, message: "Unknown method.", issues: { method: "Unknown method." } };
