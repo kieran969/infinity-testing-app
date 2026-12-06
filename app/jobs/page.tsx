@@ -1,7 +1,7 @@
 "use client";
 
-import { clearOffline, loadMyJobs } from "@/lib/client/site";
-import { NOT_LINKED } from "@/lib/site/myjobs-rule";
+import { clearOffline, loadMyJobs, type MyJobsView } from "@/lib/client/site";
+import { NOT_LINKED, SHARED_OFFICE } from "@/lib/site/myjobs-rule";
 import { useEffect, useRef, useState } from "react";
 import { clearStaffCache } from "@/lib/client/staff";
 import Link from "next/link";
@@ -29,20 +29,61 @@ const dayLabel = (day: string, today: boolean) =>
 const hm = (t?: string) => (t ? new Date(t.replace(" ", "T") + "+08:00").toLocaleTimeString("en-AU", { timeZone: "Australia/Perth", hour: "numeric", minute: "2-digit" }) : "");
 
 /** My jobs: ONLY what ServiceM8 has scheduled to me, today + upcoming. Never other people's jobs, never past days. */
-function MyJobs({ hrefFor }: { hrefFor: (uuid: string) => string }) {
-  const [state, setState] = useState<{ linked: boolean; jobs: Mine[]; error?: string; offline?: boolean } | null>(null);
+function MyJobs({ hrefFor, signOut }: { hrefFor: (uuid: string) => string; signOut: () => void }) {
+  const [state, setState] = useState<(Omit<MyJobsView, "jobs"> & { jobs: Mine[] }) | null>(null);
   const [tick, setTick] = useState(0);
+  // Office logins can look at one staff member's scheduled jobs (remembered on this phone).
+  const [forStaff, setForStaff] = useState<string | null>(null);
   useEffect(() => {
+    try {
+      setForStaff(localStorage.getItem("myjobs-for") || "");
+    } catch {
+      setForStaff("");
+    }
+  }, []);
+  useEffect(() => {
+    if (forStaff === null) return;
     setState(null);
-    loadMyJobs().then((d) => setState(d as { linked: boolean; jobs: Mine[]; error?: string; offline?: boolean }));
-  }, [tick]);
+    loadMyJobs(forStaff).then((d) => setState(d as Omit<MyJobsView, "jobs"> & { jobs: Mine[] }));
+  }, [tick, forStaff]);
+  const pick = (id: string) => {
+    try {
+      if (id) localStorage.setItem("myjobs-for", id);
+      else localStorage.removeItem("myjobs-for");
+    } catch {
+      /* private mode */
+    }
+    setForStaff(id);
+  };
+  const others = (state?.staff || []).filter((x) => !x.self);
   const days = state ? [...new Set(state.jobs.map((j) => j.day || ""))] : [];
   return (
     <section className="mb-6" data-testid="my-jobs">
-      <h2 className="text-2xl font-bold">My jobs</h2>
-      <p className="text-xs text-muted" data-testid="my-jobs-rule">Scheduled to you in ServiceM8 · today and the next 7 days</p>
-      {!state && <p className="mt-2" aria-live="polite">Loading your scheduled jobs…</p>}
-      {state && !state.linked && (
+      <h2 className="text-2xl font-bold">{state?.viewingFor ? `Jobs for ${state.viewingFor.name}` : "My jobs"}</h2>
+      <p className="text-xs text-muted" data-testid="my-jobs-rule">
+        {state?.viewingFor ? "Office view: scheduled to them in ServiceM8" : "Scheduled to you in ServiceM8"} · today and the next 7 days
+      </p>
+      {others.length > 0 && (
+        <label className="mt-2 flex items-center gap-2 text-sm font-bold" data-testid="my-jobs-for">
+          Show jobs for
+          <select className="tap flex-1 border-2 border-ink px-2 bg-white" value={forStaff || ""} onChange={(e) => pick(e.target.value)}>
+            <option value="">{state?.shared ? "Choose a staff member…" : "Me"}</option>
+            {others.map((x) => (
+              <option key={x.id} value={x.id}>{x.name}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      {!state && <p className="mt-2" aria-live="polite">Loading scheduled jobs…</p>}
+      {state && !state.linked && state.shared && !state.viewingFor && (
+        <div className="mt-2 p-3 border-2 border-ink bg-sun/30" role="status" data-testid="my-jobs-shared-office">
+          <p className="font-bold">{SHARED_OFFICE}</p>
+          <button type="button" className="mt-2 tap w-full bg-ink text-sun font-bold" data-testid="switch-to-my-pin" onClick={signOut}>
+            Sign out and use my own PIN
+          </button>
+        </div>
+      )}
+      {state && !state.linked && !(state.shared && !state.viewingFor) && (
         <p className="mt-2 p-3 border-2 border-ink bg-sun/30 font-bold" role="status" data-testid="my-jobs-not-linked">
           {NOT_LINKED}
         </p>
@@ -54,7 +95,7 @@ function MyJobs({ hrefFor }: { hrefFor: (uuid: string) => string }) {
         </div>
       )}
       {state?.linked && !state.error && state.jobs.length === 0 && (
-        <p className="mt-2 font-bold" data-testid="my-jobs-empty">Nothing scheduled to you today or in the next 7 days. Ask the office if that looks wrong.</p>
+        <p className="mt-2 font-bold" data-testid="my-jobs-empty">{state.viewingFor ? "Nothing scheduled to them today or in the next 7 days." : "Nothing scheduled to you today or in the next 7 days. Ask the office if that looks wrong."}</p>
       )}
       {state?.offline && state.jobs.length > 0 && <p className="mt-1 text-xs font-bold">No signal: showing your saved list.</p>}
       {days.map((day) => {
@@ -115,6 +156,17 @@ export default function JobsPage() {
       .then((m: { vehicle?: unknown; role?: string } | null) => m && setVanLinks({ vehicle: !!m.vehicle, office: m.role === "admin" }))
       .catch(() => undefined);
   }, []);
+  async function signOut() {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
+    await clearOffline().catch(() => undefined);
+    clearStaffCache();
+    try {
+      localStorage.removeItem("myjobs-for");
+    } catch {
+      /* private mode */
+    }
+    router.replace("/");
+  }
   const latest = useRef(0);
   const first = useRef(true);
 
@@ -191,18 +243,13 @@ export default function JobsPage() {
           </p>
         )}
         {!go && !form && vanLinks?.vehicle && <Link href="/stock/used" className="mb-4 tap grid place-items-center bg-ink text-sun font-bold text-xl min-h-14 border-2 border-ink" data-testid="used-stock-button">➖ Used stock (mark it off)</Link>}
-        <MyJobs hrefFor={hrefFor} />
+        <MyJobs hrefFor={hrefFor} signOut={signOut} />
         <div className="flex items-center justify-between gap-3 border-t-2 border-ink pt-4" data-testid="find-any-job-section">
           <h1 className="text-xl font-bold" data-testid="find-any-job">🔎 Find any job</h1>
           <button
             type="button"
             className="text-sm font-bold underline"
-            onClick={async () => {
-              await fetch("/api/auth/logout", { method: "POST" });
-              await clearOffline().catch(() => undefined);
-              clearStaffCache();
-              router.replace("/");
-            }}
+            onClick={signOut}
           >
             Sign out
           </button>
