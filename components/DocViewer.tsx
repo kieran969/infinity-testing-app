@@ -21,7 +21,7 @@ export function DocViewer() {
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
-      if (!a || a.hasAttribute("download") || a.dataset.docMode === "app") return;
+      if (!a || a.hasAttribute("download") || a.dataset.docMode === "app" || a.dataset.nav === "top") return; // data-nav="top": normal same-window navigation
       const href = a.getAttribute("href") || "";
       const mode = linkMode(href, window.location.origin);
       if (mode === "viewer") {

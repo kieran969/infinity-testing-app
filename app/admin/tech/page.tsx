@@ -85,11 +85,11 @@ export default function AdminTechPage() {
             <p className="text-xs text-muted mt-1">Only used for the on-my-way text, only when a tech taps and confirms. Everything else uses the normal ServiceM8 connection. Permission asked: send texts (publish_sms) only.</p>
             <div className="flex gap-2 mt-2">
               {data.sms.configured ? (
-                <a href="/api/sm8/oauth/start" className={`${btnSun} inline-block`} data-testid="sms-connect-btn">{data.sms.connected ? "Reconnect ServiceM8" : "Connect ServiceM8 (for texts)"}</a>
+                <a href="/api/sm8/oauth/start" data-nav="top" className={`${btnSun} inline-block`} data-testid="sms-connect-btn">{data.sms.connected ? "Reconnect ServiceM8" : "Connect ServiceM8 (for texts)"}</a>
               ) : (
                 <span className={`${btn} opacity-60`}>Connect ServiceM8 (for texts)</span>
               )}
-              {data.sms.connected && <button type="button" className={btn} onClick={async () => { if (confirm("Disconnect ServiceM8 texts? On-my-way goes back to a dry run.")) { await postJson("/api/admin/tech", { op: "sms-disconnect" }); setMsg("Disconnected."); await load(); } }} data-testid="sms-disconnect">Disconnect</button>}
+              {data.sms.connected && <button type="button" data-nav="top" className={btn} onClick={async () => { if (confirm("Disconnect ServiceM8 texts? On-my-way goes back to a dry run.")) { await postJson("/api/admin/tech", { op: "sms-disconnect" }); setMsg("Disconnected."); await load(); } }} data-testid="sms-disconnect">Disconnect</button>}
             </div>
             <p className="text-xs text-muted mt-2 break-all">Redirect address registered in ServiceM8: {data.sms.redirectUri}</p>
           </section>
